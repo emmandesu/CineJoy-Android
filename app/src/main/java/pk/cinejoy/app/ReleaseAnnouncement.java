@@ -14,7 +14,7 @@ import android.widget.*;
 
 /** Local release notes, shown only after the frontend is ready. No network or player changes. */
 final class ReleaseAnnouncement {
-    static final String RELEASE="3.0.6-account-frontend";
+    static final String RELEASE="3.0.7-app-updates";
     static final String HIDDEN="hide-"+RELEASE;
     private final Activity activity;
     private final SharedPreferences prefs;
@@ -54,7 +54,7 @@ final class ReleaseAnnouncement {
     }
     private void show(boolean autoClose){
         if(isShowing())dialog.dismiss();shown=true;automatic=autoClose;remaining=10000;
-        Dialog d=GlassUi.sheet(activity,"CineJoy 3.0.6","ACCOUNT SIGN-IN UPDATE");dialog=d;LinearLayout c=GlassUi.content(d);
+        Dialog d=GlassUi.sheet(activity,"CineJoy "+BuildConfig.VERSION_NAME,"WHAT’S NEW");dialog=d;LinearLayout c=GlassUi.content(d);
         LinearLayout author=GlassUi.row(activity);ImageView logo=new ImageView(activity);logo.setImageResource(R.drawable.site_icon);author.addView(logo,new LinearLayout.LayoutParams(GlassUi.dp(activity,38),GlassUi.dp(activity,38)));
         TextView credit=GlassUi.label(activity,GlassUi.ATTRIBUTION,13,GlassUi.WHITE,true);credit.setLineSpacing(GlassUi.dp(activity,5),1);LinearLayout.LayoutParams authorText=new LinearLayout.LayoutParams(0,-2,1);authorText.leftMargin=GlassUi.dp(activity,13);author.addView(credit,authorText);c.addView(author,new LinearLayout.LayoutParams(-1,-2));GlassUi.gap(c,12);
         LinearLayout timer=GlassUi.row(activity);countdown=GlassUi.label(activity,"",12,GlassUi.MUTED,false);timer.addView(countdown,new LinearLayout.LayoutParams(0,-2,1));
@@ -64,7 +64,8 @@ final class ReleaseAnnouncement {
         CheckBox hide=new CheckBox(activity);hide.setText("Don’t show this announcement again");hide.setTextSize(13);hide.setTextColor(GlassUi.WHITE);GlassUi.styleChoice(hide);hide.setMinHeight(GlassUi.dp(activity,48));hide.setChecked(prefs.getBoolean(HIDDEN,false));
         hide.setOnCheckedChangeListener((button,checked)->prefs.edit().putBoolean(HIDDEN,checked).apply());c.addView(hide,new LinearLayout.LayoutParams(-1,-2));GlassUi.gap(c,10);
         LinearLayout features=GlassUi.column(activity);features.setPadding(GlassUi.dp(activity,16),GlassUi.dp(activity,16),GlassUi.dp(activity,16),GlassUi.dp(activity,16));features.setBackground(GlassUi.surface(activity,24,false));
-        feature(features,"check","Updated account sign-in","CineJoy now uses the website’s current account service. This update refreshes old saved website files so they don’t keep using the former server.");
+        feature(features,"download","App updates","CineJoy checks GitHub on startup. You can also check from App tools → General → App updates.");
+        feature(features,"layers","Website assets reminder","CineJoy reminds you to check the website files after a week without a manual check.");
         c.addView(features,new LinearLayout.LayoutParams(-1,-2));GlassUi.gap(c,18);
         c.addView(GlassUi.label(activity,"© EMFLO. All rights reserved for this app’s original code and design. This app does not host media. Third-party content belongs to its respective owners.",11,GlassUi.MUTED,false));GlassUi.gap(c,12);
         c.addView(GlassUi.action(activity,"check","Close announcement",true,d::dismiss),new LinearLayout.LayoutParams(-1,-2));

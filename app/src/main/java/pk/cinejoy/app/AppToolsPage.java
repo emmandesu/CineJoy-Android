@@ -55,6 +55,7 @@ final class AppToolsPage extends LinearLayout {
                 row(card,"reload","Reload page","Refresh the current website page",2);
                 row(card,"home","Home","Return to CineJoy’s home page",3);
                 row(card,"external","Open in browser","Open the current page in your browser",9);
+                row(card,"reload","App updates","Check GitHub for a new CineJoy APK",16);
                 LinearLayout ui=card("Interface","Choose how the website is loaded.");row(ui,"layers",s.live?"Live website":"Bundled interface",s.live?"Tap to use the app’s stored website assets":"Tap to load the website directly",4);break;
             }
             case 1:{

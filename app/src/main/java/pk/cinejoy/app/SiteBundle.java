@@ -66,6 +66,22 @@ final class SiteBundle {
     boolean dnsIssue(){return dnsIssue;}
     boolean auto(){return prefs.getBoolean("auto",true);}
     void auto(boolean value){prefs.edit().putBoolean("auto",value).apply();log.record("INFO","assets","Automatic update checks "+(value?"enabled":"disabled"));}
+
+    boolean manualCheckDue(long now) {
+        long firstUse = prefs.getLong("manual-check-start", 0);
+        if (firstUse == 0 || firstUse > now) {
+            firstUse = now;
+            prefs.edit().putLong("manual-check-start", now).apply();
+        }
+        long checked = prefs.getLong("manual-check-success", firstUse);
+        long reminded = prefs.getLong("manual-check-reminder", 0);
+        return now - Math.min(now, checked) >= TimeUnit.DAYS.toMillis(7)
+                && (reminded > now || now - reminded >= TimeUnit.DAYS.toMillis(1));
+    }
+
+    void recordManualReminder(long now) {
+        prefs.edit().putLong("manual-check-reminder", now).apply();
+    }
     String read(String path)throws IOException{try(InputStream in=context.getAssets().open(path)){return new String(AssetRules.read(in,AssetRules.MAX_FILE),StandardCharsets.UTF_8);}}
     private Snapshot loadOrPackaged(String id){if("apk".equals(id))return packaged;try{return load(id);}catch(Exception e){status="Stored update was invalid; using APK assets";log.record("ERROR","assets",status+" · "+e.getMessage());prefs.edit().putString("active","apk").putBoolean("trial",false).commit();return packaged;}}
     private File directory(String id)throws IOException{if(!id.matches("bundle-[0-9]+"))throw new IOException("Invalid snapshot identity");return new File(storage,id);}
@@ -89,8 +105,11 @@ final class SiteBundle {
     synchronized void confirm(){if(prefs.getBoolean("trial",false)){prefs.edit().putBoolean("trial",false).apply();status="Updated frontend opened successfully";log.record("INFO","assets",status);}}
     synchronized boolean rollbackTrial(){if(!prefs.getBoolean("trial",false))return false;String bad=active.id;active=loadOrPackaged(prefs.getString("previous","apk"));prefs.edit().putString("active",active.id).putBoolean("trial",false).putString("rejected",bad).commit();status="Update failed to open; restored previous assets";log.record("WARN","assets",status);return true;}
     synchronized void restorePackaged(){active=packaged;prefs.edit().putString("active","apk").putBoolean("trial",false).remove("pending").commit();status="Restored APK assets";log.record("INFO","assets",status);}
-    void autoCheck(){ConnectivityManager cm=(ConnectivityManager)context.getSystemService(Context.CONNECTIVITY_SERVICE);NetworkCapabilities n=cm.getNetworkCapabilities(cm.getActiveNetwork());if(auto()&&n!=null&&n.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED)&&!cm.isActiveNetworkMetered()&&System.currentTimeMillis()-prefs.getLong("checked",0)>24L*60*60*1000)check(null);}
-    synchronized void check(java.util.function.Consumer<String> done){
+    void autoCheck(){ConnectivityManager cm=(ConnectivityManager)context.getSystemService(Context.CONNECTIVITY_SERVICE);NetworkCapabilities n=cm.getNetworkCapabilities(cm.getActiveNetwork());if(auto()&&n!=null&&n.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED)&&!cm.isActiveNetworkMetered()&&System.currentTimeMillis()-prefs.getLong("checked",0)>24L*60*60*1000)check(false,null);}
+    void checkManually(java.util.function.Consumer<String> done) {
+        check(true, done);
+    }
+    private synchronized void check(boolean manual,java.util.function.Consumer<String> done){
         if(!busy.compareAndSet(false,true)){if(done!=null)done.accept("An update check is already running");return;}
         cancelled=false;acceptingCancel=true;dnsIssue=false;final AppNetwork network=AppNetwork.get(context);final boolean useSecureDns=!AppDnsResolver.SYSTEM.equals(network.mode());
         final AppDnsResolver updateResolver=network.snapshot();
@@ -139,6 +158,7 @@ final class SiteBundle {
                     else{if(!prefs.edit().putString("pending",id).commit())throw new IOException("Cannot save staged update");stage=null;status="Update ready · "+verified.paths.size()+" files. Apply when you are ready to reload.";}
                     acceptingCancel=false;
                 }
+                if (manual) prefs.edit().putLong("manual-check-success", System.currentTimeMillis()).apply();
                 progress.finish("INFO",status);
             }catch(Exception e){
                 if(cancelled||e instanceof InterruptedIOException&&Thread.currentThread().isInterrupted()){status="Update cancelled. Your current assets are unchanged.";progress.finish("WARN",status);}

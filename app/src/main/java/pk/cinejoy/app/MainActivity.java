@@ -31,6 +31,8 @@ public class MainActivity extends Activity {
     private DiagnosticsUi diagnosticUi;
     private AppToolsPage toolsPage;
     private ReleaseAnnouncement announcement;
+    private AppUpdateUi appUpdates;
+    private boolean updatePromptShown;
     private boolean pageReady;
     private ConnectivityManager connectivity;
     private ConnectivityManager.NetworkCallback networkCallback;
@@ -73,6 +75,9 @@ public class MainActivity extends Activity {
         try{readinessScript=bundle.read("android-ready.js");}catch(java.io.IOException e){throw new IllegalStateException("Missing readiness script",e);}
         buildViews();downloads=new Downloads(this,logs);configureWebView();watchConnectivity();
         diagnosticUi=new DiagnosticsUi(this,logs,bundle,()->{if(debugBridge!=null)debugBridge.sync();},()->{setLive(false);open(currentUrl);},this::networkSettings);
+        appUpdates = new AppUpdateUi(this, this::scheduleAnnouncement);
+        updatePromptShown = state != null && state.getBoolean("update-prompt-shown");
+        appUpdates.start();
         try{debugBridge=new DebugBridge(web,logs,bundle.read("android-debug.js"));}catch(java.io.IOException e){logs.record("ERROR","debug","Missing diagnostic script");}
         try{subtitleBridge=new SubtitleBridge(web,logs,bundle.read("android-subtitles.js"));}catch(java.io.IOException e){logs.record("ERROR","subtitle","Missing subtitle adapter");}
         try{siteBridge=new SiteBridge(web,bundle.read("android-site.js"),new SiteBridge.Listener(){
@@ -319,10 +324,34 @@ public class MainActivity extends Activity {
         },this::toolsMenu,this::about);
         body.addView(screen,new FrameLayout.LayoutParams(-1,-1));
     }
-    private final Runnable announceWhenReady=()->{
-        if(announcement!=null&&!destroyed)announcement.maybeShow(pageReady,
-            processingAuthReturn||loading.getVisibility()==View.VISIBLE||toolsPage!=null||!resumed||!hasWindowFocus()||custom!=null||NavigationPolicy.watch(NavigationPolicy.path(currentUrl)));
-    };
+    private final Runnable announceWhenReady = this::showStartupMessages;
+
+    private void showStartupMessages() {
+        if (destroyed || !resumed || !hasWindowFocus() || processingAuthReturn
+                || loading.getVisibility() == View.VISIBLE || toolsPage != null || custom != null
+                || NavigationPolicy.watch(NavigationPolicy.path(currentUrl))
+                || (appSheet != null && appSheet.isShowing()) || announcement.isShowing()) return;
+        if (!updatePromptShown && appUpdates.checking()) return;
+        if (!updatePromptShown && appUpdates.showStartupPrompt()) {
+            updatePromptShown = true;
+            return;
+        }
+        long now = System.currentTimeMillis();
+        if (!updatePromptShown && !liveMode && bundle.manualCheckDue(now)) {
+            updatePromptShown = true;
+            bundle.recordManualReminder(now);
+            Dialog reminder = GlassUi.message(this, "Check website assets", "Website assets",
+                    "It’s been at least a week since your last manual check. CineJoy’s website may have changed.",
+                    "Open Website assets", diagnosticUi::assets);
+            LinearLayout content = GlassUi.content(reminder);
+            GlassUi.gap(content, 8);
+            content.addView(GlassUi.action(this, "close", "Later", false, reminder::dismiss),
+                    new LinearLayout.LayoutParams(-1, -2));
+            showSheet(reminder);
+            return;
+        }
+        announcement.maybeShow(pageReady, false);
+    }
     private void scheduleAnnouncement(){if(destroyed)return;handler.removeCallbacks(announceWhenReady);handler.postDelayed(announceWhenReady,400);}
     @Override public void onWindowFocusChanged(boolean focus){super.onWindowFocusChanged(focus);if(focus){if(toolsPage!=null)toolsPage.refresh();scheduleAnnouncement();}}
     private void updateAppTools(){
@@ -349,6 +378,7 @@ public class MainActivity extends Activity {
     private void closeToolsPage(){
         if(toolsPage==null)return;body.removeView(toolsPage);toolsPage=null;web.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_AUTO);
         if(siteBridge!=null)web.evaluateJavascript("window.dispatchEvent(new Event('cinejoy-tools-closed'))",null);
+        scheduleAnnouncement();
     }
     private void toolsCommand(int i){
         switch(i){
@@ -367,6 +397,7 @@ public class MainActivity extends Activity {
             case 13:diagnosticUi.assets();break;
             case 14:announcement.openNotes();break;
             case 15:browserLinks.show();break;
+            case 16:appUpdates.openSettings(true);break;
         }
         if(toolsPage!=null)toolsPage.refresh();
     }
@@ -436,7 +467,7 @@ public class MainActivity extends Activity {
     @Override public boolean onCreateOptionsMenu(Menu menu){menu.add("App tools").setShowAsAction(MenuItem.SHOW_AS_ACTION_NEVER);return true;}
     @Override public boolean onOptionsItemSelected(MenuItem item){toolsMenu();return true;}
     @Override public boolean onKeyLongPress(int key,KeyEvent event){if(key==KeyEvent.KEYCODE_BACK){toolsMenu();return true;}return super.onKeyLongPress(key,event);}
-    @Override protected void onSaveInstanceState(Bundle state){super.onSaveInstanceState(state);state.putString("url",currentUrl);state.putBoolean("live",liveMode);state.putBoolean("release-shown",announcement!=null&&announcement.shown());if(web!=null&&!processingAuthReturn)web.saveState(state);}
+    @Override protected void onSaveInstanceState(Bundle state){super.onSaveInstanceState(state);state.putString("url",currentUrl);state.putBoolean("live",liveMode);state.putBoolean("release-shown",announcement!=null&&announcement.shown());state.putBoolean("update-prompt-shown",updatePromptShown);if(web!=null&&!processingAuthReturn)web.saveState(state);}
     @Override protected void onStart(){super.onStart();if(web!=null)web.onResume();}
     @Override protected void onResume(){super.onResume();resumed=true;if(browserLinks!=null)browserLinks.resumed();if(web!=null)web.onResume();if(announcement!=null)announcement.foreground(true);scheduleAnnouncement();}
     @Override protected void onPause(){resumed=false;if(announcement!=null)announcement.foreground(false);super.onPause();}
@@ -445,7 +476,7 @@ public class MainActivity extends Activity {
         super.onStop();
     }
     @Override protected void onNewIntent(Intent intent){super.onNewIntent(intent);setIntent(intent);if(networkReady)handleLinkIntent(intent);/* Launcher-only returns keep existing playback. */}
-    @Override protected void onDestroy(){destroyed=true;if(loading!=null)loading.dispose();if(publicResources!=null)publicResources.close();if(subtitleBridge!=null)subtitleBridge.close();if(browserLinks!=null)browserLinks.close();if(announcement!=null)announcement.close();if(diagnosticUi!=null)diagnosticUi.close();if(appSheet!=null)appSheet.dismiss();handler.removeCallbacksAndMessages(null);if(siteBridge!=null)siteBridge.disconnect();if(downloads!=null)downloads.close();if(connectivity!=null&&networkCallback!=null)connectivity.unregisterNetworkCallback(networkCallback);for(WebView p:new ArrayList<>(popups))destroyPopup(p);if(custom!=null)hideFullscreen();if(web!=null){body.removeView(web);web.destroy();}ServiceWorkerController.getInstance().setServiceWorkerClient(null);super.onDestroy();}
+    @Override protected void onDestroy(){destroyed=true;if(loading!=null)loading.dispose();if(publicResources!=null)publicResources.close();if(subtitleBridge!=null)subtitleBridge.close();if(browserLinks!=null)browserLinks.close();if(announcement!=null)announcement.close();if(appUpdates!=null)appUpdates.close();if(diagnosticUi!=null)diagnosticUi.close();if(appSheet!=null)appSheet.dismiss();handler.removeCallbacksAndMessages(null);if(siteBridge!=null)siteBridge.disconnect();if(downloads!=null)downloads.close();if(connectivity!=null&&networkCallback!=null)connectivity.unregisterNetworkCallback(networkCallback);for(WebView p:new ArrayList<>(popups))destroyPopup(p);if(custom!=null)hideFullscreen();if(web!=null){body.removeView(web);web.destroy();}ServiceWorkerController.getInstance().setServiceWorkerClient(null);super.onDestroy();}
     @Override protected void onActivityResult(int request,int result,Intent data){super.onActivityResult(request,result,data);if(downloads!=null)downloads.activityResult(request,result,data);if(diagnosticUi!=null)diagnosticUi.result(request,result,data);}
     @Override public void onRequestPermissionsResult(int code,String[] permissions,int[] results){super.onRequestPermissionsResult(code,permissions,results);downloads.permissionResult(code,results);}
     private int dp(int value){return Math.round(value*getResources().getDisplayMetrics().density);}

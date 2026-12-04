@@ -4,7 +4,7 @@
 
 CineJoy Android is an independent client by **EMFLO** for the CineJoy website. It combines Android System WebView with a Rust core for secure DNS, URL handling, and asset verification. The website provides the catalogue, accounts, and player.
 
-[Download v3.0.6](../../releases/tag/v3.0.6) · [Report an issue](../../issues) · [Build guide](#build-from-source) · [MIT license](LICENSE)
+[Download v3.0.7](../../releases/tag/v3.0.7) · [Report an issue](../../issues) · [Build guide](#build-from-source) · [MIT license](LICENSE)
 
 ### Downloads
 
@@ -12,9 +12,9 @@ Requires Android 8.0 or later. The app targets Android 16 (API 36). Install one 
 
 | APK | Device |
 | --- | --- |
-| [arm64-v8a](../../releases/download/v3.0.6/CineJoy-3.0.6-arm64-v8a.apk) | Most current Android phones, including Xiaomi 13 Ultra |
-| [armeabi-v7a](../../releases/download/v3.0.6/CineJoy-3.0.6-armeabi-v7a.apk) | Android devices that require 32-bit ARM |
-| [x86_64](../../releases/download/v3.0.6/CineJoy-3.0.6-x86_64.apk) | 64-bit Intel/AMD Android devices and emulators |
+| [arm64-v8a](../../releases/download/v3.0.7/CineJoy-3.0.7-arm64-v8a.apk) | Most current Android phones, including Xiaomi 13 Ultra |
+| [armeabi-v7a](../../releases/download/v3.0.7/CineJoy-3.0.7-armeabi-v7a.apk) | Android devices that require 32-bit ARM |
+| [x86_64](../../releases/download/v3.0.7/CineJoy-3.0.7-x86_64.apk) | 64-bit Intel/AMD Android devices and emulators |
 
 Each APK contains the corresponding Rust library. The release also includes the libraries as separate ZIP files and SHA-256 checksums. To check your device's ABI, run `adb shell getprop ro.product.cpu.abilist`.
 
@@ -28,10 +28,17 @@ Each APK contains the corresponding Rust library. The release also includes the 
 | Downloads | Tracks downloads and progress through Android Download Manager and opens completed files. |
 | Account links | Handles supported CineJoy links and Trakt and Simkl authorization callbacks. |
 | Secure DNS | Offers AdGuard, Cloudflare, Control D, Google, Quad9, and System DNS. |
-| Website assets | Ships a local frontend snapshot and supports verified updates and rollback. |
+| App updates | Checks GitHub for a new signed APK on startup and from App tools. |
+| Website assets | Supports verified updates and rollback for the bundled website, with a reminder after seven days without a successful manual check. |
 | Diagnostics | Shows live logs and exports redacted diagnostics as a ZIP. |
 
-The 3.0.6 build uses the current CineJoy account server. Sign-in still depends on that server. It returned HTTP 502 during verification.
+CineJoy uses the current website account server. The server returned HTTP 502 during sign-in verification of 3.0.6.
+
+### App and website updates
+
+The signed release checks GitHub for a new APK on startup. To check manually, open **App tools → General → App updates**. You can read the GitHub changelog and download the APK in CineJoy. The app selects and verifies the APK for your device, then opens the Android installer for your approval.
+
+To refresh the bundled website manually, open **App tools → Diagnostics → Website assets → Check for updates**. The reminder appears after seven days without a successful manual check in bundled mode. The panel’s daily automatic checks and **Apply update & reload** still work.
 
 ### Build from source
 
