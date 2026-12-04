@@ -4,7 +4,7 @@
 
 CineJoy Android is an independent client by **EMFLO** for the CineJoy website. It combines Android System WebView with a Rust core for secure DNS, URL handling, and asset verification. The website provides the catalogue, accounts, and player.
 
-[Download v3.0.9](../../releases/tag/v3.0.9) · [Report an issue](../../issues) · [Build guide](#build-from-source) · [MIT license](LICENSE)
+[Download v3.0.9](../../releases/tag/v3.0.9) · [Source ZIP v3.0.9](../../archive/refs/tags/v3.0.9.zip) · [Report an issue](../../issues) · [Build guide](#build-from-source) · [MIT license](LICENSE)
 
 ### Downloads
 
@@ -47,6 +47,8 @@ Open **App tools → General → Downloads** to see completed CineJoy downloads 
 The provider popup and the initial link check use **App tools → Connection → DNS & connection**. When WebView reaches a downloadable file, CineJoy passes its URL to Android Download Manager without another probe. Android Download Manager owns the background transfer and uses Android's network settings.
 
 ### Build from source
+
+Use the [v3.0.9 source archive](../../archive/refs/tags/v3.0.9.zip) for the code in the released APKs, or open [the main branch](../../tree/main) for the latest changes.
 
 Install JDK 17, Python 3, Rust via rustup, and Android SDK platform 36, build tools 35.0.0, and NDK 29.0.14206865. Set `ANDROID_HOME` or configure the SDK in Android Studio.
 

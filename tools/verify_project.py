@@ -46,8 +46,10 @@ with tempfile.TemporaryDirectory() as temp:
 
     subprocess.run(['java',native,'-cp',temp,'pk.cinejoy.app.DownloadPolicyChecks'],check=True)
 
-activity=ET.parse(ROOT/'app/src/main/AndroidManifest.xml').getroot().find('application/activity')
 ns='{http://schemas.android.com/apk/res/android}'
+manifest=ET.parse(ROOT/'app/src/main/AndroidManifest.xml').getroot()
+activity=manifest.find(f"application/activity[@{ns}name='.MainActivity']")
+assert activity is not None, 'MainActivity is missing from the manifest'
 assert {'screenSize','smallestScreenSize','screenLayout','orientation'} <= set(activity.get(ns+'configChanges').split('|'))
 assert activity.get(ns+'launchMode')=='singleTask'
 assert activity.get(ns+'supportsPictureInPicture') is None
