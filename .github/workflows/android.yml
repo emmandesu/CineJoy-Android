@@ -27,8 +27,8 @@ jobs:
         with:
           node-version: '22'
       - run: npm --prefix tests ci --ignore-scripts && npm --prefix tests test
-      - run: rustup show && cargo test --locked --manifest-path native/Cargo.toml
       - run: python3 tools/sync_website.py
+      - run: rustup show && cargo test --locked --manifest-path native/Cargo.toml
       - run: python3 tools/verify_project.py
       - run: chmod +x gradlew && ./gradlew testReleaseUnitTest lintRelease assembleRelease
       - run: python3 tools/verify_apk.py app/build/outputs/apk/release/app-release-unsigned.apk
