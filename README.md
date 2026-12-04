@@ -4,7 +4,7 @@
 
 CineJoy Android is an independent client by **EMFLO** for the CineJoy website. It combines Android System WebView with a Rust core for secure DNS, URL handling, and asset verification. The website provides the catalogue, accounts, and player.
 
-[Download v3.0.16](../../releases/tag/v3.0.16) · [Source ZIP v3.0.16](../../archive/refs/tags/v3.0.16.zip) · [Report an issue](../../issues) · [Build guide](#build-from-source) · [MIT license](LICENSE)
+[Download v3.0.17](../../releases/tag/v3.0.17) · [Source ZIP v3.0.17](../../archive/refs/tags/v3.0.17.zip) · [Report an issue](../../issues) · [Build guide](#build-from-source) · [MIT license](LICENSE)
 
 ### Downloads
 
@@ -12,9 +12,9 @@ Requires Android 8.0 or later. The app targets Android 16 (API 36). Install one 
 
 | APK | Device |
 | --- | --- |
-| [arm64-v8a](../../releases/download/v3.0.16/CineJoy-3.0.16-arm64-v8a.apk) | Most current Android phones, including Xiaomi 13 Ultra |
-| [armeabi-v7a](../../releases/download/v3.0.16/CineJoy-3.0.16-armeabi-v7a.apk) | Android devices that require 32-bit ARM |
-| [x86_64](../../releases/download/v3.0.16/CineJoy-3.0.16-x86_64.apk) | 64-bit Intel/AMD Android devices and emulators |
+| [arm64-v8a](../../releases/download/v3.0.17/CineJoy-3.0.17-arm64-v8a.apk) | Most current Android phones, including Xiaomi 13 Ultra |
+| [armeabi-v7a](../../releases/download/v3.0.17/CineJoy-3.0.17-armeabi-v7a.apk) | Android devices that require 32-bit ARM |
+| [x86_64](../../releases/download/v3.0.17/CineJoy-3.0.17-x86_64.apk) | 64-bit Intel/AMD Android devices and emulators |
 
 Each APK contains the corresponding Rust library. The release also includes the libraries as separate ZIP files and SHA-256 checksums. To check your device's ABI, run `adb shell getprop ro.product.cpu.abilist`.
 
@@ -25,7 +25,7 @@ Each APK contains the corresponding Rust library. The release also includes the 
 | Winking launch screen | Shows the animated CineJoy logo while the first page loads. |
 | App tools | Dark controls for downloads, reload, sharing, DNS, diagnostics, and website assets. |
 | Fullscreen playback | Opens supported website video in fullscreen with landscape orientation. |
-| Downloads | Lists saved files with title, size and length and tracks active transfers. Play local media in CineJoy with Media3 or choose an external player. |
+| Downloads | Lists saved files with title, size and length and tracks active transfers. Play supported local media through Android’s built-in player or choose an external player. |
 | Account links | Handles supported CineJoy links and Trakt and Simkl authorization callbacks. |
 | Secure DNS | Offers AdGuard, Cloudflare, Control D, Google, Quad9, and System DNS. |
 | App updates | Checks GitHub for a new signed APK on startup and from App tools. |
@@ -42,7 +42,7 @@ To refresh the bundled website manually, open **App tools → Diagnostics → We
 
 ### Downloaded files
 
-Open the **gear menu → Downloads** to see saved files and active transfers. The storage bar shows free space and the space used by CineJoy downloads. Choose the list or poster grid beside **Saved files**. Resolution badges use the actual video dimensions. To delete a saved file, swipe left on a list item or long-press it in either view, then confirm. For read-only files added through Android’s picker, you can remove the entry and keep the original file. New movie downloads save the title, synopsis, runtime and cover from the CineJoy page. To add these details to an older download, open the correct movie page, choose **gear menu → Downloads**, tap the saved file and select **Use CineJoy details**. CineJoy checks the completed file’s bytes for its container type, corrects filenames for transfers it manages and offers local playback for recognized formats. Use **Rename download** to correct the library title of an older file. Tap a saved file to play it in CineJoy or an external player. The offline player offers landscape fullscreen, 10-second skip, playback speed, and embedded subtitle and audio tracks. When a position is saved, choose **Resume from** or **Start from beginning**. The menu at the top of Downloads contains **Open downloaded file**, **Open system downloads**, and **Download notifications**. The Media3 player plays local files from Downloads. Website streaming uses the site's own player. Allow CineJoy notifications for background progress and results. New transfers run in CineJoy’s foreground download service. Pause and resume them from Downloads. Resuming saved bytes requires a provider that supports byte ranges and a matching file validator. If a link expires, use **Get a fresh link** to reopen the movie page and select the same download.
+Open the **gear menu → Downloads** to see saved files and active transfers. The storage bar shows free space and the space used by CineJoy downloads. Choose the list or poster grid beside **Saved files**. Resolution badges use the actual video dimensions. To delete a saved file, swipe left on a list item or long-press it in either view, then confirm. For read-only files added through Android’s picker, you can remove the entry and keep the original file. New movie downloads save the title, synopsis, runtime and cover from the CineJoy page. To add these details to an older download, open the correct movie page, choose **gear menu → Downloads**, tap the saved file and select **Use CineJoy details**. CineJoy checks the completed file’s bytes for its container type, corrects filenames for transfers it manages and offers local playback for recognized formats. Use **Rename download** to correct the library title of an older file. Tap a saved file to play it in CineJoy or an external player. The offline player offers landscape fullscreen, 10-second skip, playback speed, and selection of embedded subtitle and audio tracks exposed by Android. When a position is saved, choose **Resume from** or **Start from beginning**. The menu at the top of Downloads contains **Open downloaded file**, **Open system downloads**, and **Download notifications**. The offline player uses Android’s built-in codecs to play supported local MP4 and MKV files. Website streaming uses the site's own player. Allow CineJoy notifications for background progress and results. New transfers run in CineJoy’s foreground download service. Pause and resume them from Downloads. Resuming saved bytes requires a provider that supports byte ranges and a matching file validator. If a link expires, use **Get a fresh link** to reopen the movie page and select the same download.
 
 The provider popup and the initial link check use **App tools → Connection → DNS & connection**. When WebView reaches a downloadable file, CineJoy passes its URL to Android Download Manager without another probe. Android Download Manager owns the background transfer and uses Android's network settings.
 
@@ -52,7 +52,7 @@ Open **App tools → About → Licenses & credits** for the app license, website
 
 ### Build from source
 
-Use the [v3.0.16 source archive](../../archive/refs/tags/v3.0.16.zip) for the code in the released APKs, or open [the main branch](../../tree/main) for the latest changes.
+Use the [v3.0.17 source archive](../../archive/refs/tags/v3.0.17.zip) for the code in the released APKs, or open [the main branch](../../tree/main) for the latest changes.
 
 Install JDK 17, Python 3, Rust via rustup, and Android SDK platform 36, build tools 35.0.0, and NDK 29.0.14206865. Set `ANDROID_HOME` or configure the SDK in Android Studio.
 

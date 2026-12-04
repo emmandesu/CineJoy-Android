@@ -16,7 +16,7 @@ with zipfile.ZipFile(path) as apk:
     # Catch a stale incremental DEX even when the new manifest/version was packaged.
     for cls in ('AuthPolicy','AuthSession','BrowserLinks','AuthWindow','ReleaseAnnouncement','SubtitleBridge','SubtitlePolicy','LogCoalescer','AppNetwork','AppDnsResolver','LocalDnsProxy','NetworkUi','SiteBridge','PublicResources','PublicResourcePolicy','PopupPolicy','RustCore','StartupGate','StartupSplash','AppToolsPage','WinkingLogoView'):
         assert ('Lpk/cinejoy/app/'+cls+';').encode() in dex,'Missing compiled class: '+cls
-    assert b'3.0.16-player-credits' in dex
+    assert b'3.0.17-platform-player' in dex
     assert b'Lpk/cinejoy/app/LicenseCredits;' in dex
     assert apk.read('assets/licenses/CineJoy-MIT.txt') == (root/'LICENSE').read_bytes()
     for catalog in ('licenses/android.json', 'licenses/website.json', 'rust-licenses/inventory.json'):
@@ -30,8 +30,9 @@ with zipfile.ZipFile(path) as apk:
         assert ('Lpk/cinejoy/app/'+cls+';').encode() in dex, 'Missing compiled updater class: '+cls
     for cls in ('DownloadLibrary', 'DownloadMetadata', 'DownloadService', 'ManagedDownloads', 'DownloadRanges', 'DownloadMedia', 'DownloadTransfer', 'DownloadedPlayerActivity'):
         assert ('Lpk/cinejoy/app/'+cls+';').encode() in dex, 'Missing download playback class: '+cls
-    assert b'Landroidx/media3/exoplayer/ExoPlayer;' in dex
-    assert b'Landroidx/media3/datasource/ContentDataSource;' in dex
+    assert b'Lpk/cinejoy/app/PlatformVideo;' in dex
+    assert b'Landroid/widget/VideoView;' in dex and b'Landroid/media/MediaPlayer;' in dex
+    assert b'Landroidx/media3/' not in dex
     assert b'Lpk/cinejoy/app/FloatingMenu;' not in dex
     assert b'This link needs a browser or another app.' not in dex
     native=apk.read('lib/arm64-v8a/libcinejoy_core.so')

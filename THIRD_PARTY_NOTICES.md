@@ -17,8 +17,8 @@ The snapshot contains HLS.js 1.6.15 and 1.6.16 (Apache-2.0), Shaka Player 4.16.3
 (Apache-2.0 and its upstream notices), Svelte and SvelteKit (MIT), Lucide and Feather
 icons (ISC and MIT), and Tailwind CSS utilities (MIT). The installed app shows the
 identified website credits and license texts in **App tools → About → Licenses & credits**.
-The website snapshot uses HLS.js in the WebView's browser runtime. Media3 handles local
-offline playback.
+The website snapshot uses HLS.js in the WebView's browser runtime. Android's built-in
+VideoView and MediaPlayer handle local offline playback in version 3.0.17 and later.
 
 ## Build tools
 
@@ -45,9 +45,9 @@ AndroidX WebKit 1.14.0 and its transitive AndroidX components use Apache License
 Source and notices: https://android.googlesource.com/platform/frameworks/support/
 These provide the origin-bound WebView bridge and document-start script injection.
 
-AndroidX Media3 1.11.1 (ExoPlayer and PlayerView) provides local playback from Downloads.
-It is distributed under Apache License 2.0. Source and license: https://github.com/androidx/media
-A license copy is included in `gradle/LICENSE-Gradle.txt`.
+AndroidX Core 1.7.0 provides compatibility helpers for the Android interface and file access.
+Source and license: https://android.googlesource.com/platform/frameworks/support/
+Apache License 2.0 is included under `app/src/main/assets/licenses/`.
 
 The displayed EMFLO copyright credit does not change existing third-party licenses or
 the MIT permissions supplied with the original integration source.
@@ -58,7 +58,7 @@ OkHttp 4.12.0 by Square uses Apache License 2.0.
 Source: https://github.com/square/okhttp/tree/parent-4.12.0
 Okio 3.6.0 and Kotlin standard library 2.2.10, with Kotlin compatibility modules 1.9.10,
 are transitive runtime dependencies under Apache License 2.0. The in-app list also
-identifies the resolved AndroidX support libraries, Guava, JetBrains Annotations, and JSpecify.
+identifies the resolved AndroidX support libraries, JetBrains Annotations, and JSpecify.
 https://github.com/square/okio and https://github.com/JetBrains/kotlin
 
 The optional resolver is Cloudflare's public DNS-over-HTTPS service:

@@ -5,6 +5,8 @@ import android.content.Intent;
 import android.content.pm.ActivityInfo;
 import android.net.Uri;
 import android.view.View;
+import android.view.ViewGroup;
+import android.widget.VideoView;
 import java.util.ArrayList;
 import org.junit.Test;
 import org.junit.runner.RunWith;
@@ -42,16 +44,31 @@ public final class DownloadedPlayerTest {
                      Robolectric.buildActivity(DownloadedPlayerActivity.class, intent).create()) {
             DownloadedPlayerActivity activity = controller.get();
             View root = activity.findViewById(android.R.id.content);
+            VideoView video = videoView(root);
+            assertNotNull(video);
             int initialOrientation = activity.getRequestedOrientation();
             View fullscreen = button(root, "Fullscreen");
             assertTrue(fullscreen.performClick());
             assertEquals(ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE, activity.getRequestedOrientation());
+            assertSame(video, videoView(root));
             assertSame(fullscreen, button(root, "Exit fullscreen"));
             activity.onBackPressed();
             assertEquals(initialOrientation, activity.getRequestedOrientation());
             assertSame(fullscreen, button(root, "Fullscreen"));
             assertFalse(activity.isFinishing());
         }
+    }
+
+    private static VideoView videoView(View root) {
+        if (root instanceof VideoView) return (VideoView) root;
+        if (root instanceof ViewGroup) {
+            ViewGroup group = (ViewGroup) root;
+            for (int i = 0; i < group.getChildCount(); i++) {
+                VideoView match = videoView(group.getChildAt(i));
+                if (match != null) return match;
+            }
+        }
+        return null;
     }
 
     private static View button(View root, String caption) {

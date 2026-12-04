@@ -3,46 +3,38 @@ package pk.cinejoy.app;
 import android.app.Activity;
 import android.app.Dialog;
 import android.content.ActivityNotFoundException;
+import android.content.BroadcastReceiver;
 import android.content.ClipData;
+import android.content.Context;
 import android.content.ContentResolver;
 import android.content.Intent;
+import android.content.IntentFilter;
 import android.content.pm.ActivityInfo;
 import android.content.res.Configuration;
 import android.graphics.Color;
+import android.media.AudioManager;
 import android.net.Uri;
 import android.os.Bundle;
 import android.os.Build;
 import android.os.Handler;
 import android.os.Looper;
+import android.view.Gravity;
+import android.view.View;
 import android.webkit.MimeTypeMap;
 import android.widget.FrameLayout;
 import android.widget.LinearLayout;
+import android.widget.TextView;
 import android.widget.Toast;
-import androidx.annotation.OptIn;
+import android.widget.VideoView;
 import androidx.core.graphics.Insets;
 import androidx.core.view.ViewCompat;
 import androidx.core.view.WindowCompat;
 import androidx.core.view.WindowInsetsCompat;
 import androidx.core.view.WindowInsetsControllerCompat;
-import androidx.media3.common.AudioAttributes;
-import androidx.media3.common.C;
-import androidx.media3.common.Format;
-import androidx.media3.common.MediaItem;
-import androidx.media3.common.PlaybackException;
-import androidx.media3.common.Player;
-import androidx.media3.common.TrackSelectionOverride;
-import androidx.media3.common.TrackSelectionParameters;
-import androidx.media3.common.Tracks;
-import androidx.media3.common.util.UnstableApi;
-import androidx.media3.datasource.ContentDataSource;
-import androidx.media3.exoplayer.ExoPlayer;
-import androidx.media3.exoplayer.DefaultRenderersFactory;
-import androidx.media3.exoplayer.source.ProgressiveMediaSource;
-import androidx.media3.ui.PlayerView;
+import java.util.List;
 import java.util.Locale;
 
 /** A player for local content selected through the Downloads sheet. */
-@OptIn(markerClass = UnstableApi.class)
 public final class DownloadedPlayerActivity extends Activity {
     private static final String TITLE = "title";
     private static final String MIME = "mime";
@@ -51,9 +43,11 @@ public final class DownloadedPlayerActivity extends Activity {
     private Uri file;
     private String title;
     private String mime;
-    private PlayerView playerView;
+    private FrameLayout videoRegion;
+    private VideoView playerView;
+    private TextView timedText;
     private OfflinePlayerControls controls;
-    private ExoPlayer player;
+    private PlatformVideo player;
     private Dialog playbackError;
     private Dialog playerMenu;
     private PlaybackProgress progress;
@@ -62,15 +56,20 @@ public final class DownloadedPlayerActivity extends Activity {
     private boolean playing = true;
     private boolean fullscreen;
     private int normalOrientation = ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED;
-    private TrackSelectionParameters tracks;
     private float speed = 1f;
     private final Handler handler = new Handler(Looper.getMainLooper());
     private final Runnable checkpoint = new Runnable() {
         @Override public void run() {
             rememberPosition();
-            if (player != null && player.isPlaying()) handler.postDelayed(this, 5000);
+            if (player != null && player.wantsPlay()) handler.postDelayed(this, 5000);
         }
     };
+    private final BroadcastReceiver audioOutput = new BroadcastReceiver() {
+        @Override public void onReceive(Context context, Intent intent) {
+            if (AudioManager.ACTION_AUDIO_BECOMING_NOISY.equals(intent.getAction()) && player != null) player.pause();
+        }
+    };
+    private boolean registeredAudioOutput;
 
     static void open(Activity activity, DownloadLibrary.Entry entry, boolean startOver) {
         Intent intent = new Intent(activity, DownloadedPlayerActivity.class).setData(entry.uri)
@@ -127,19 +126,30 @@ public final class DownloadedPlayerActivity extends Activity {
         WindowCompat.setDecorFitsSystemWindows(getWindow(), false);
         FrameLayout root = new FrameLayout(this);
         root.setBackgroundColor(Color.BLACK);
-        playerView = new PlayerView(this);
-        playerView.setUseController(false);
-        playerView.setShutterBackgroundColor(Color.BLACK);
-        root.addView(playerView, new FrameLayout.LayoutParams(-1, -1));
+        videoRegion = new FrameLayout(this);
+        playerView = new VideoView(this);
+        videoRegion.addView(playerView, new FrameLayout.LayoutParams(-1, -1, Gravity.CENTER));
+        timedText = GlassUi.label(this, "", 17, Color.WHITE, true);
+        timedText.setGravity(Gravity.CENTER);
+        timedText.setShadowLayer(GlassUi.dp(this, 3), 0, 1, Color.BLACK);
+        timedText.setVisibility(View.GONE);
+        FrameLayout.LayoutParams cue = new FrameLayout.LayoutParams(-1, -2, Gravity.BOTTOM);
+        cue.setMargins(GlassUi.dp(this, 24), 0, GlassUi.dp(this, 24), GlassUi.dp(this, 76));
+        videoRegion.addView(timedText, cue);
+        root.addView(videoRegion, new FrameLayout.LayoutParams(-1, -1));
         controls = new OfflinePlayerControls(this, title, this::goBack,
-                () -> setFullscreen(!fullscreen), () -> showTracks(C.TRACK_TYPE_TEXT), this::settings);
+                () -> setFullscreen(!fullscreen), () -> showTracks(true), this::settings);
         root.addView(controls, new FrameLayout.LayoutParams(-1, -1));
+        player = new PlatformVideo(this, playerView, this::playbackChanged, this::playbackError, text -> {
+            timedText.setText(text);
+            timedText.setVisibility(text.isEmpty() ? View.GONE : View.VISIBLE);
+        });
         ViewCompat.setOnApplyWindowInsetsListener(root, (view, windowInsets) -> {
             int insetTypes = WindowInsetsCompat.Type.displayCutout();
             if (!fullscreen) insetTypes |= WindowInsetsCompat.Type.systemBars();
             Insets safe = windowInsets.getInsets(insetTypes);
             controls.setPadding(safe.left, safe.top, safe.right, safe.bottom);
-            playerView.setPadding(safe.left, safe.top, safe.right, safe.bottom);
+            videoRegion.setPadding(safe.left, safe.top, safe.right, safe.bottom);
             return windowInsets;
         });
         setContentView(root);
@@ -150,43 +160,30 @@ public final class DownloadedPlayerActivity extends Activity {
 
     @Override protected void onStart() {
         super.onStart();
-        if (playerView == null || player != null) return;
-        // A ContentDataSource accepts Android content URIs. This player has no HTTP data source
-        // and uses only the progressive extractors for local files.
-        ProgressiveMediaSource.Factory files = new ProgressiveMediaSource.Factory(() -> new ContentDataSource(this));
-        DefaultRenderersFactory renderers = new DefaultRenderersFactory(this).setEnableDecoderFallback(true);
-        player = new ExoPlayer.Builder(this, renderers).setMediaSourceFactory(files)
-                .setSeekBackIncrementMs(10_000).setSeekForwardIncrementMs(10_000).build();
-        player.setAudioAttributes(new AudioAttributes.Builder().setUsage(C.USAGE_MEDIA)
-                .setContentType(C.AUDIO_CONTENT_TYPE_MOVIE).build(), true);
-        player.setHandleAudioBecomingNoisy(true);
-        player.setPlaybackSpeed(speed);
-        if (tracks != null) player.setTrackSelectionParameters(tracks);
-        player.addListener(new Player.Listener() {
-            @Override public void onIsPlayingChanged(boolean active) {
-                playerView.setKeepScreenOn(active);
-                handler.removeCallbacks(checkpoint);
-                if (active) handler.postDelayed(checkpoint, 5000);
-                else rememberPosition();
-            }
-
-            @Override public void onPlaybackStateChanged(int state) {
-                if (state == Player.STATE_ENDED) rememberPosition();
-            }
-
-            @Override public void onPlayerError(PlaybackException error) {
-                if (isFinishing() || (playbackError != null && playbackError.isShowing())) return;
-                playbackError = GlassUi.message(DownloadedPlayerActivity.this, "This file couldn’t play",
-                        title, "The file may be unavailable or use a format this device doesn’t support.",
-                        "Play in external player", DownloadedPlayerActivity.this::external);
-                playbackError.show();
-            }
-        });
-        playerView.setPlayer(player);
+        if (player == null || player.isOpen()) return;
+        IntentFilter filter = new IntentFilter(AudioManager.ACTION_AUDIO_BECOMING_NOISY);
+        if (Build.VERSION.SDK_INT >= 33) registerReceiver(audioOutput, filter, Context.RECEIVER_NOT_EXPORTED);
+        else registerReceiver(audioOutput, filter);
+        registeredAudioOutput = true;
         controls.attach(player);
-        player.setMediaItem(new MediaItem.Builder().setUri(file).setMimeType(mime).build(), position);
-        player.prepare();
-        player.setPlayWhenReady(playing);
+        player.open(file, position, playing, speed);
+    }
+
+    private void playbackChanged() {
+        if (player == null || !player.isOpen()) return;
+        playerView.setKeepScreenOn(player.wantsPlay());
+        controls.playbackChanged();
+        rememberPosition();
+        handler.removeCallbacks(checkpoint);
+        if (player.wantsPlay()) handler.postDelayed(checkpoint, 5000);
+    }
+
+    private void playbackError() {
+        if (isFinishing() || (playbackError != null && playbackError.isShowing())) return;
+        playbackError = GlassUi.message(this, "This file couldn’t play", title,
+                "The file may be unavailable or use a codec Android can’t play on this device.",
+                "Play in external player", this::external);
+        playbackError.show();
     }
 
     private void external() {
@@ -258,7 +255,7 @@ public final class DownloadedPlayerActivity extends Activity {
         if (player == null) return;
         Dialog dialog = sheet("Playback settings");
         option(dialog, "sliders", "Playback speed", false, this::showSpeeds);
-        option(dialog, "activity", "Audio track", false, () -> showTracks(C.TRACK_TYPE_AUDIO));
+        option(dialog, "activity", "Audio track", false, () -> showTracks(false));
         option(dialog, "external", "Play in external player", false, this::external);
         dialog.show();
     }
@@ -270,55 +267,44 @@ public final class DownloadedPlayerActivity extends Activity {
             String label = value == 1 ? "Normal (1×)" : value + "×";
             option(dialog, "sliders", label, speed == value, () -> {
                 speed = value;
-                if (player != null) player.setPlaybackSpeed(value);
+                if (player != null) {
+                    player.speed(value);
+                    speed = player.speed();
+                }
             });
         }
         dialog.show();
     }
 
-    private void showTracks(int type) {
+    private void showTracks(boolean subtitles) {
         if (player == null) return;
-        boolean subtitles = type == C.TRACK_TYPE_TEXT;
         Dialog dialog = sheet(subtitles ? "Subtitles" : "Audio track");
-        TrackSelectionParameters selection = player.getTrackSelectionParameters();
+        int selected = player.selectedTrack(subtitles);
         if (subtitles) {
-            option(dialog, "subtitles", "Off", !player.getCurrentTracks().isTypeSelected(type),
-                    () -> selectTrack(type, null, true));
-        } else {
-            boolean automatic = selection.overrides.values().stream().noneMatch(value -> value.getType() == type);
-            option(dialog, "activity", "Automatic", automatic, () -> selectTrack(type, null, false));
+            option(dialog, "subtitles", "Off", selected < 0, () -> selectTrack(true, -1));
         }
-        int count = 0;
-        for (Tracks.Group group : player.getCurrentTracks().getGroups()) {
-            if (group.getType() != type) continue;
-            for (int index = 0; index < group.length; index++) {
-                if (!group.isTrackSupported(index)) continue;
-                Format format = group.getTrackFormat(index);
-                String label = trackName(format, ++count);
-                TrackSelectionOverride override = new TrackSelectionOverride(group.getMediaTrackGroup(), index);
-                option(dialog, subtitles ? "subtitles" : "activity", label, group.isTrackSelected(index),
-                        () -> selectTrack(type, override, false));
-            }
+        List<PlatformVideo.Track> tracks = player.tracks(subtitles);
+        for (int i = 0; i < tracks.size(); i++) {
+            PlatformVideo.Track track = tracks.get(i);
+            option(dialog, subtitles ? "subtitles" : "activity", trackName(track.language, i + 1),
+                    selected == track.index, () -> selectTrack(subtitles, track.index));
         }
-        if (count == 0) {
-            String unavailable = subtitles ? "No embedded subtitles are available." : "No audio tracks are available.";
+        if (tracks.isEmpty()) {
+            String unavailable = subtitles ? "Android found no supported embedded subtitles." : "No audio tracks are available.";
             GlassUi.content(dialog).addView(GlassUi.label(this, unavailable, 14, GlassUi.MUTED, false));
         }
         dialog.show();
     }
 
-    private void selectTrack(int type, TrackSelectionOverride override, boolean disabled) {
-        if (player == null) return;
-        TrackSelectionParameters.Builder selection = player.getTrackSelectionParameters().buildUpon()
-                .clearOverridesOfType(type).setTrackTypeDisabled(type, disabled);
-        if (override != null) selection.setOverrideForType(override);
-        player.setTrackSelectionParameters(selection.build());
+    private void selectTrack(boolean subtitles, int index) {
+        if (player != null && !player.selectTrack(subtitles, index)) {
+            Toast.makeText(this, "Android couldn’t select that track.", Toast.LENGTH_SHORT).show();
+        }
     }
 
-    private static String trackName(Format format, int index) {
-        if (format.label != null && !format.label.trim().isEmpty()) return format.label;
-        if (format.language != null && !format.language.isEmpty() && !"und".equals(format.language)) {
-            return Locale.forLanguageTag(format.language).getDisplayLanguage() + " · Track " + index;
+    private static String trackName(String language, int index) {
+        if (language != null && !language.isEmpty() && !"und".equals(language)) {
+            return Locale.forLanguageTag(language).getDisplayLanguage() + " · Track " + index;
         }
         return "Track " + index;
     }
@@ -341,14 +327,14 @@ public final class DownloadedPlayerActivity extends Activity {
     @Override protected void onStop() {
         handler.removeCallbacks(checkpoint);
         rememberPosition();
-        if (player != null) {
-            tracks = player.getTrackSelectionParameters();
+        if (player != null && player.isOpen()) {
             controls.attach(null);
-            playerView.setPlayer(null);
             playerView.setKeepScreenOn(false);
-            ExoPlayer stopped = player;
-            player = null;
-            stopped.release();
+            player.close();
+        }
+        if (registeredAudioOutput) {
+            unregisterReceiver(audioOutput);
+            registeredAudioOutput = false;
         }
         if (playbackError != null) playbackError.dismiss();
         if (playerMenu != null) playerMenu.dismiss();
@@ -356,10 +342,10 @@ public final class DownloadedPlayerActivity extends Activity {
     }
 
     private void rememberPosition() {
-        if (player == null) return;
-        boolean ended = player.getPlaybackState() == Player.STATE_ENDED;
-        position = ended ? 0 : player.getCurrentPosition();
-        playing = !ended && player.getPlayWhenReady();
+        if (player == null || !player.isOpen()) return;
+        boolean ended = player.ended();
+        position = ended ? 0 : player.position();
+        playing = player.wantsPlay();
         progress.save(downloadId, file, position, ended);
     }
 

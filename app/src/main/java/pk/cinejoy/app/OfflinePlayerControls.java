@@ -11,17 +11,12 @@ import android.view.View;
 import android.view.accessibility.AccessibilityManager;
 import android.widget.FrameLayout;
 import android.widget.LinearLayout;
+import android.widget.SeekBar;
 import android.widget.TextView;
-import androidx.annotation.OptIn;
-import androidx.media3.common.C;
-import androidx.media3.common.Player;
-import androidx.media3.common.util.UnstableApi;
-import androidx.media3.ui.DefaultTimeBar;
-import androidx.media3.ui.TimeBar;
 
-@OptIn(markerClass = UnstableApi.class)
 @SuppressLint("ViewConstructor")
-final class OfflinePlayerControls extends FrameLayout implements Player.Listener {
+final class OfflinePlayerControls extends FrameLayout {
+    private static final int SEEK_STEPS = 10_000;
     private final FrameLayout overlay;
     private final View touchTarget;
     private final FrameLayout playback;
@@ -29,14 +24,15 @@ final class OfflinePlayerControls extends FrameLayout implements Player.Listener
     private final LinearLayout fullscreen;
     private final TextView elapsed;
     private final TextView length;
-    private final DefaultTimeBar timeline;
+    private final SeekBar timeline;
     private final Runnable tick = this::update;
     private final Runnable hide = () -> setControlsVisible(false);
-    private Player player;
+    private PlatformVideo player;
     private boolean scrubbing;
     private boolean menuOpen;
     private boolean showingPause;
     private boolean fullscreenOn;
+    private boolean wasPlaying;
 
     OfflinePlayerControls(Context context, String title, Runnable back, Runnable toggleFullscreen,
                           Runnable subtitles, Runnable settings) {
@@ -60,17 +56,16 @@ final class OfflinePlayerControls extends FrameLayout implements Player.Listener
         header.addView(backButton,
                 new LinearLayout.LayoutParams(dp(44), dp(44)));
         TextView name = GlassUi.label(context, title, 19, GlassUi.WHITE, true);
-        name.setGravity(Gravity.CENTER);
-        name.setPadding(dp(8), 0, dp(8), 0);
+        name.setGravity(Gravity.START | Gravity.CENTER_VERTICAL);
+        name.setPaddingRelative(dp(8), 0, dp(8), 0);
         name.setMaxLines(2);
         name.setEllipsize(TextUtils.TruncateAt.END);
         header.addView(name, new LinearLayout.LayoutParams(0, -2, 1));
-        header.addView(new View(context), new LinearLayout.LayoutParams(dp(44), 1));
         overlay.addView(header, new LayoutParams(-1, -2, Gravity.TOP));
 
         LinearLayout middle = GlassUi.row(context);
         FrameLayout rewind = skip("skip-back", "Back 10 seconds", () -> {
-            if (player != null) player.seekBack();
+            if (player != null) player.seekBy(-10_000);
         });
         middle.addView(rewind, new LinearLayout.LayoutParams(dp(60), dp(60)));
         playback = new FrameLayout(context);
@@ -78,22 +73,29 @@ final class OfflinePlayerControls extends FrameLayout implements Player.Listener
         playbackSpacing = new LinearLayout.LayoutParams(dp(76), dp(72));
         middle.addView(playback, playbackSpacing);
         FrameLayout forward = skip("skip-forward", "Forward 10 seconds", () -> {
-            if (player != null) player.seekForward();
+            if (player != null) player.seekBy(10_000);
         });
         middle.addView(forward, new LinearLayout.LayoutParams(dp(60), dp(60)));
         overlay.addView(middle, new LayoutParams(-2, -2, Gravity.CENTER));
         updatePlayButton();
 
         LinearLayout footer = GlassUi.column(context);
-        footer.setPadding(dp(19), 0, dp(19), dp(10));
+        footer.setPadding(dp(19), 0, dp(19), dp(12));
         LinearLayout times = GlassUi.row(context);
         elapsed = GlassUi.label(context, "0:00", 13, GlassUi.WHITE, true);
+        elapsed.setMinWidth(dp(40));
         times.addView(elapsed);
-        timeline = new DefaultTimeBar(context, null, 0, null, R.style.CineJoy_OfflineTimeBar);
-        timeline.setPlayedColor(GlassUi.GREEN);
-        timeline.setScrubberColor(GlassUi.GREEN);
-        timeline.setBufferedColor(0x66FFFFFF);
-        timeline.setUnplayedColor(0x44FFFFFF);
+        timeline = new SeekBar(context);
+        timeline.setMax(SEEK_STEPS);
+        timeline.setSplitTrack(false);
+        timeline.setProgressDrawable(context.getDrawable(R.drawable.offline_seek_track));
+        timeline.setProgressTintList(null);
+        timeline.setProgressBackgroundTintList(null);
+        timeline.setThumbTintList(null);
+        timeline.setThumb(context.getDrawable(R.drawable.offline_seek_thumb));
+        timeline.setThumbOffset(dp(5));
+        timeline.setPadding(dp(5), 0, dp(5), 0);
+        timeline.setContentDescription("Playback position");
         LinearLayout.LayoutParams bar = new LinearLayout.LayoutParams(0, dp(44), 1);
         bar.setMargins(dp(8), 0, dp(8), 0);
         times.addView(timeline, bar);
@@ -102,26 +104,36 @@ final class OfflinePlayerControls extends FrameLayout implements Player.Listener
         footer.addView(times, new LinearLayout.LayoutParams(-1, -2));
         LinearLayout buttons = GlassUi.row(context);
         buttons.setGravity(Gravity.CENTER);
+        GradientDrawable dock = new GradientDrawable();
+        dock.setColor(0x9C15191A);
+        dock.setStroke(dp(1), 0x30FFFFFF);
+        dock.setCornerRadius(dp(24));
+        buttons.setBackground(dock);
+        buttons.setPadding(dp(5), 0, dp(5), 0);
         buttons.addView(tool("subtitles", "Subtitles", subtitles));
         buttons.addView(tool("sliders", "Settings", settings));
         fullscreen = tool("fullscreen", "Fullscreen", toggleFullscreen);
         buttons.addView(fullscreen);
-        footer.addView(buttons, new LinearLayout.LayoutParams(-1, -2));
+        LinearLayout.LayoutParams dockPosition = new LinearLayout.LayoutParams(-2, -2);
+        dockPosition.gravity = Gravity.CENTER_HORIZONTAL;
+        footer.addView(buttons, dockPosition);
         overlay.addView(footer, new LayoutParams(-1, -2, Gravity.BOTTOM));
-        timeline.addListener(new TimeBar.OnScrubListener() {
-            @Override public void onScrubStart(TimeBar bar, long position) {
+        timeline.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
+            @Override public void onStartTrackingTouch(SeekBar bar) {
                 scrubbing = true;
                 resetHide();
-                elapsed.setText(DownloadLibrary.duration(position));
             }
 
-            @Override public void onScrubMove(TimeBar bar, long position) {
+            @Override public void onProgressChanged(SeekBar bar, int progress, boolean fromUser) {
+                if (!fromUser || !canSeek()) return;
+                long position = player.duration() * progress / SEEK_STEPS;
                 elapsed.setText(DownloadLibrary.duration(position));
+                if (!scrubbing) player.seekTo(position);
             }
 
-            @Override public void onScrubStop(TimeBar bar, long position, boolean canceled) {
+            @Override public void onStopTrackingTouch(SeekBar bar) {
                 scrubbing = false;
-                if (!canceled && canSeek()) player.seekTo(position);
+                if (canSeek()) player.seekTo(player.duration() * bar.getProgress() / SEEK_STEPS);
                 update();
                 resetHide();
             }
@@ -197,11 +209,10 @@ final class OfflinePlayerControls extends FrameLayout implements Player.Listener
         super.onMeasure(widthSpec, heightSpec);
     }
 
-    void attach(Player current) {
-        if (player != null) player.removeListener(this);
+    void attach(PlatformVideo current) {
         player = current;
-        if (player != null) player.addListener(this);
         scrubbing = false;
+        wasPlaying = false;
         setControlsVisible(true);
     }
 
@@ -217,26 +228,20 @@ final class OfflinePlayerControls extends FrameLayout implements Player.Listener
         resetHide();
     }
 
-    @Override public void onEvents(Player current, Player.Events events) {
-        if (!current.isPlaying()) setControlsVisible(true);
-        else if (events.contains(Player.EVENT_IS_PLAYING_CHANGED)) resetHide();
-        if (overlayVisible()) update();
+    void playbackChanged() {
+        if (player == null || !player.wantsPlay()) setControlsVisible(true);
+        else if (overlayVisible()) update();
     }
 
     private void togglePlayback() {
         if (player == null) return;
-        if (player.getPlaybackState() == Player.STATE_ENDED) {
-            player.seekToDefaultPosition();
-            player.play();
-        } else {
-            player.setPlayWhenReady(!player.getPlayWhenReady());
-        }
+        player.togglePlayback();
         updatePlayButton();
         resetHide();
     }
 
     private void updatePlayButton() {
-        boolean pause = player != null && player.getPlayWhenReady() && player.getPlaybackState() != Player.STATE_ENDED;
+        boolean pause = player != null && player.wantsPlay() && !player.ended();
         if (playback.getChildCount() > 0 && showingPause == pause) return;
         showingPause = pause;
         playback.removeAllViews();
@@ -245,23 +250,26 @@ final class OfflinePlayerControls extends FrameLayout implements Player.Listener
         playback.setContentDescription(pause ? "Pause" : "Play");
     }
 
-    private boolean canSeek() { return player != null && player.isCommandAvailable(Player.COMMAND_SEEK_IN_CURRENT_MEDIA_ITEM); }
+    private boolean canSeek() { return player != null && player.canSeek(); }
 
     private void update() {
         removeCallbacks(tick);
         updatePlayButton();
         timeline.setEnabled(canSeek());
         if (player == null || !overlayVisible()) return;
-        long duration = player.getDuration();
-        timeline.setDuration(duration == C.TIME_UNSET ? 0 : duration);
-        timeline.setBufferedPosition(player.getBufferedPosition());
+        long duration = player.duration();
+        boolean playing = player.isPlaying();
+        if (playing != wasPlaying) {
+            wasPlaying = playing;
+            resetHide();
+        }
         length.setText(duration > 0 ? DownloadLibrary.duration(duration) : "0:00");
         if (!scrubbing) {
-            long position = player.getCurrentPosition();
-            timeline.setPosition(position);
+            long position = player.position();
+            timeline.setProgress(duration > 0 ? (int) Math.min(SEEK_STEPS, position * SEEK_STEPS / duration) : 0);
             elapsed.setText(DownloadLibrary.duration(position));
         }
-        if (player.isPlaying()) postDelayed(tick, 250);
+        if (player.wantsPlay()) postDelayed(tick, 300);
     }
 
     private boolean overlayVisible() { return overlay.getVisibility() == VISIBLE; }
