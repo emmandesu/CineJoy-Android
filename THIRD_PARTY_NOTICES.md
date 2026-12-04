@@ -38,6 +38,10 @@ AndroidX WebKit 1.14.0 and its transitive AndroidX components use Apache License
 Source and notices: https://android.googlesource.com/platform/frameworks/support/
 These provide the origin-bound WebView bridge and document-start script injection.
 
+AndroidX Media3 1.11.1 (ExoPlayer and PlayerView) provides local playback from Downloads.
+It is distributed under Apache License 2.0. Source and license: https://github.com/androidx/media
+A license copy is included in `gradle/LICENSE-Gradle.txt`.
+
 The displayed EMFLO copyright credit does not change existing third-party licenses or
 the MIT permissions supplied with the original integration source.
 

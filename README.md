@@ -4,7 +4,7 @@
 
 CineJoy Android is an independent client by **EMFLO** for the CineJoy website. It combines Android System WebView with a Rust core for secure DNS, URL handling, and asset verification. The website provides the catalogue, accounts, and player.
 
-[Download v3.0.7](../../releases/tag/v3.0.7) · [Report an issue](../../issues) · [Build guide](#build-from-source) · [MIT license](LICENSE)
+[Download v3.0.8](../../releases/tag/v3.0.8) · [Report an issue](../../issues) · [Build guide](#build-from-source) · [MIT license](LICENSE)
 
 ### Downloads
 
@@ -12,9 +12,9 @@ Requires Android 8.0 or later. The app targets Android 16 (API 36). Install one 
 
 | APK | Device |
 | --- | --- |
-| [arm64-v8a](../../releases/download/v3.0.7/CineJoy-3.0.7-arm64-v8a.apk) | Most current Android phones, including Xiaomi 13 Ultra |
-| [armeabi-v7a](../../releases/download/v3.0.7/CineJoy-3.0.7-armeabi-v7a.apk) | Android devices that require 32-bit ARM |
-| [x86_64](../../releases/download/v3.0.7/CineJoy-3.0.7-x86_64.apk) | 64-bit Intel/AMD Android devices and emulators |
+| [arm64-v8a](../../releases/download/v3.0.8/CineJoy-3.0.8-arm64-v8a.apk) | Most current Android phones, including Xiaomi 13 Ultra |
+| [armeabi-v7a](../../releases/download/v3.0.8/CineJoy-3.0.8-armeabi-v7a.apk) | Android devices that require 32-bit ARM |
+| [x86_64](../../releases/download/v3.0.8/CineJoy-3.0.8-x86_64.apk) | 64-bit Intel/AMD Android devices and emulators |
 
 Each APK contains the corresponding Rust library. The release also includes the libraries as separate ZIP files and SHA-256 checksums. To check your device's ABI, run `adb shell getprop ro.product.cpu.abilist`.
 
@@ -25,7 +25,7 @@ Each APK contains the corresponding Rust library. The release also includes the 
 | Winking launch screen | Shows the animated CineJoy logo while the first page loads. |
 | App tools | Dark controls for downloads, reload, sharing, DNS, diagnostics, and website assets. |
 | Fullscreen playback | Opens supported website video in fullscreen with landscape orientation. |
-| Downloads | Tracks downloads and progress through Android Download Manager and opens completed files. |
+| Downloads | Lists saved files with title, size and length and tracks active transfers. Play local media in CineJoy with Media3 or choose an external player. |
 | Account links | Handles supported CineJoy links and Trakt and Simkl authorization callbacks. |
 | Secure DNS | Offers AdGuard, Cloudflare, Control D, Google, Quad9, and System DNS. |
 | App updates | Checks GitHub for a new signed APK on startup and from App tools. |
@@ -39,6 +39,10 @@ CineJoy uses the current website account server. The server returned HTTP 502 du
 The signed release checks GitHub for a new APK on startup. To check manually, open **App tools → General → App updates**. You can read the GitHub changelog and download the APK in CineJoy. The app selects and verifies the APK for your device, then opens the Android installer for your approval.
 
 To refresh the bundled website manually, open **App tools → Diagnostics → Website assets → Check for updates**. The reminder appears after seven days without a successful manual check in bundled mode. The panel’s daily automatic checks and **Apply update & reload** still work.
+
+### Downloaded files
+
+Open **App tools → General → Downloads** to see completed CineJoy downloads and active transfers. Tap a saved video or audio file to choose **Play in CineJoy** or **Play in external player**. Use **Open downloaded file** to add an older local file from Android's picker. The Media3 player plays local files from Downloads. Website streaming uses the site's own player.
 
 ### Build from source
 
