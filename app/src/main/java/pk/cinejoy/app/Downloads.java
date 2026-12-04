@@ -12,7 +12,8 @@ import android.provider.Settings;
 import android.view.Gravity;
 import android.view.View;
 import android.widget.*;
-import java.net.*;
+import java.net.ProtocolException;
+import java.net.UnknownHostException;
 import java.util.*;
 import java.util.concurrent.*;
 
@@ -20,6 +21,7 @@ import java.util.concurrent.*;
 final class Downloads {
     private final Activity activity;
     private final DebugLog log;
+    private final AppNetwork network;
     private final Map<Long,Integer> loggedStates=new HashMap<>();
     private final DownloadManager manager;
     private final DownloadLibrary library;
@@ -28,57 +30,112 @@ final class Downloads {
     private final ExecutorService libraryWorker=Executors.newSingleThreadExecutor();
     private Dialog dialog;
     private Dialog playbackChoice;
+    private AlertDialog linkDialog;
     private final List<AlertDialog> providers=new ArrayList<>();
     private Runnable permissionAction;
     private boolean closed, probing;
     private String previousUrl="";
     private long previousTime;
     String lastIssue="None";
-    Downloads(Activity activity,DebugLog log){this.activity=activity;this.log=log;manager=(DownloadManager)activity.getSystemService(Context.DOWNLOAD_SERVICE);library=new DownloadLibrary(activity.getApplicationContext(),manager);}
-    void offer(String url,String suggested,String agent,String disposition,String mime){
-        if(closed)return;
-        if(!NavigationPolicy.https(url)){Toast.makeText(activity,"This download needs the provider’s browser page. Only HTTPS file links can be saved here.",Toast.LENGTH_LONG).show();return;}
-        if(url.equals(previousUrl)&&SystemClock.elapsedRealtime()-previousTime<1800)return;
-        previousUrl=url;previousTime=SystemClock.elapsedRealtime();
-        if(probing){Toast.makeText(activity,"Checking the previous download link…",Toast.LENGTH_SHORT).show();return;}
-        probing=true;Toast.makeText(activity,"Checking download…",Toast.LENGTH_SHORT).show();
-        worker.execute(()->{
-            try{
-                log.record("INFO","download","Checking provider: "+LogSanitizer.url(url));
-                Link link=resolve(url,agent,suggested,disposition,mime);
-                handler.post(()->{probing=false;if(closed)return;
-                    if(!link.file){providerPrompt(link.url);return;}
-                    new AlertDialog.Builder(activity).setTitle("Download file?").setMessage(link.name+"\n\n"+Uri.parse(link.url).getHost()+"\n"+(link.size>0?size(link.size):"Size provided when the transfer starts")+"\n\nSave to Downloads/CineJoy. Android shows transfer progress in notifications.")
-                        .setNegativeButton("Cancel",null).setNeutralButton("Open provider",(d,w)->provider(link.url)).setPositiveButton("Download",(d,w)->permission(()->enqueue(link,agent))).show();
+    Downloads(Activity activity, DebugLog log, AppNetwork network) {
+        this.activity = activity;
+        this.log = log;
+        this.network = network;
+        manager = (DownloadManager) activity.getSystemService(Context.DOWNLOAD_SERVICE);
+        library = new DownloadLibrary(activity.getApplicationContext(), manager);
+    }
+
+    void offer(String url, String suggested, String agent, String pageUrl) {
+        if (closed) return;
+        if (!NavigationPolicy.https(url)) {
+            unsupportedDownload();
+            return;
+        }
+        long now = SystemClock.elapsedRealtime();
+        if (url.equals(previousUrl) && now - previousTime < 1800) return;
+        if (probing || (linkDialog != null && linkDialog.isShowing())) return;
+        previousUrl = url;
+        previousTime = now;
+        probing = true;
+        Toast.makeText(activity, "Checking download…", Toast.LENGTH_SHORT).show();
+        String referer = DownloadProbe.origin(pageUrl);
+        AppDnsResolver resolver = network.snapshot();
+        worker.execute(() -> {
+            try (DownloadProbe probe = new DownloadProbe(resolver)) {
+                log.record("INFO", "download", "Checking provider with app DNS · " + LogSanitizer.url(url));
+                DownloadProbe.Result result = probe.resolve(url, agent, referer, this::logResponse);
+                handler.post(() -> {
+                    probing = false;
+                    if (closed) return;
+                    if (result.code < 200 || result.code >= 300) {
+                        linkError(url, referer, DownloadProbe.serverMessage(result.code), result.code != 429);
+                    } else if (fileResponse(result.url, result.disposition, result.mime)) {
+                        confirm(result.url, suggested, agent, result.disposition, result.mime, result.size, referer);
+                    } else {
+                        providerPrompt(url, referer);
+                    }
                 });
-            }catch(Exception e){log.record("ERROR","download","Link check: "+e.getClass().getSimpleName()+" · "+e.getMessage());handler.post(()->{probing=false;if(closed)return;lastIssue="Link check failed: "+e.getClass().getSimpleName();new AlertDialog.Builder(activity).setTitle("Download link could not be opened").setMessage("The link may have expired, need sign-in, or the provider may be unavailable. Open the provider to obtain its file link.").setPositiveButton("Open provider",(d,w)->provider(url)).setNegativeButton("Close",null).show();});}
+            } catch (Exception error) {
+                log.record("WARN", "download", "Link check: " + error.getClass().getSimpleName());
+                handler.post(() -> {
+                    probing = false;
+                    if (closed) return;
+                    String message = error instanceof ProtocolException ? error.getMessage()
+                            : error instanceof UnknownHostException ? "The provider could not be resolved using app DNS."
+                            : "CineJoy couldn’t reach the download provider.";
+                    linkError(url, referer, message, true);
+                });
+            }
         });
     }
-    private static final class Link {String url,name,mime;long size;boolean file;}
-    private Link resolve(String initial,String agent,String suggested,String disposition,String mime)throws Exception{
-        String url=initial;
-        for(int redirect=0;redirect<6;redirect++){
-            if(!NavigationPolicy.https(url))throw new java.io.IOException("Insecure redirect");
-            HttpURLConnection c=(HttpURLConnection)new URL(url).openConnection();
-            c.setConnectTimeout(12000);c.setReadTimeout(12000);c.setInstanceFollowRedirects(false);
-            // A one-byte range identifies provider pages without downloading a multi-GB film.
-            c.setRequestProperty("Range","bytes=0-0");
-            c.setRequestProperty("User-Agent",agent==null?"CineJoy Android":agent);
-            c.setRequestProperty("Referer","https://cinejoy.pk/");
-            try{
-                int code=c.getResponseCode();log.record(code>=400?"WARN":"INFO","download-http","HTTP "+code+" · "+LogSanitizer.url(url));
-                if(code>=300&&code<400){String location=c.getHeaderField("Location");if(location==null)throw new java.io.IOException("Redirect missing URL");url=new URL(new URL(url),location).toString();continue;}
-                if(code<200||code>=300)throw new java.io.IOException("HTTP "+code);
-                Link l=new Link();l.url=url;l.mime=c.getContentType();if(l.mime==null)l.mime=mime;
-                String cd=c.getHeaderField("Content-Disposition");if(cd==null)cd=disposition;
-                l.file=DownloadPolicy.fileResponse(l.mime,cd,new URL(url).getPath());
-                l.size=c.getContentLengthLong();String range=c.getHeaderField("Content-Range");
-                if(range!=null&&range.contains("/"))try{l.size=Long.parseLong(range.substring(range.lastIndexOf('/')+1));}catch(NumberFormatException ignored){}
-                l.name=DownloadPolicy.filename(suggested==null||suggested.isEmpty()?URLUtil.guessFileName(url,cd,l.mime):suggested);
-                return l;
-            }finally{c.disconnect();}
+
+    void fromWebView(String url, String agent, String disposition, String mime, long bytes, String pageUrl) {
+        if (closed) return;
+        if (!NavigationPolicy.https(url) || !fileResponse(url, disposition, mime)) {
+            unsupportedDownload();
+            return;
         }
-        throw new java.io.IOException("Too many redirects");
+        // WebView has already reached the file through the app's DNS. Avoid another link probe.
+        log.record("INFO", "download", "File offered by WebView · " + LogSanitizer.url(url));
+        confirm(url, "", agent, disposition, mime, bytes, DownloadProbe.origin(pageUrl));
+    }
+
+    private void logResponse(int code, int hop, String url) {
+        log.record(code >= 400 ? "WARN" : "INFO", "download-http",
+                "HTTP " + code + " · hop " + hop + " · " + LogSanitizer.url(url));
+    }
+
+    private static boolean fileResponse(String url, String disposition, String mime) {
+        return DownloadPolicy.fileResponse(mime, disposition, Uri.parse(url).getPath());
+    }
+
+    private void confirm(String url, String suggested, String agent, String disposition, String mime,
+                         long bytes, String referer) {
+        String name = DownloadPolicy.filename(suggested == null || suggested.isEmpty()
+                ? URLUtil.guessFileName(url, disposition, mime) : suggested);
+        lastIssue = "None";
+        showLinkDialog(new AlertDialog.Builder(activity).setTitle("Download file?")
+                .setMessage(name + "\n\n" + Uri.parse(url).getHost() + "\n"
+                        + (bytes >= 0 ? size(bytes) : "Size provided when the transfer starts")
+                        + "\n\nSave to Downloads/CineJoy. Android shows transfer progress in notifications.")
+                .setNegativeButton("Cancel", null)
+                .setPositiveButton("Download", (d, w) -> permission(() -> enqueue(url, name, agent, mime, referer))));
+    }
+
+    private void linkError(String url, String referer, String message, boolean allowProvider) {
+        lastIssue = message;
+        AlertDialog.Builder error = new AlertDialog.Builder(activity).setTitle("Download link could not be opened")
+                .setMessage(message).setNegativeButton("Close", null);
+        if (allowProvider) error.setPositiveButton("Open provider", (d, w) -> provider(url, referer));
+        showLinkDialog(error);
+    }
+
+    private void showLinkDialog(AlertDialog.Builder builder) {
+        if (!closed && (linkDialog == null || !linkDialog.isShowing())) linkDialog = builder.show();
+    }
+
+    private void unsupportedDownload() {
+        Toast.makeText(activity, "Choose a downloadable HTTPS file from the provider.", Toast.LENGTH_LONG).show();
     }
     private void permission(Runnable action){
         if(Build.VERSION.SDK_INT<=28&&activity.checkSelfPermission(Manifest.permission.WRITE_EXTERNAL_STORAGE)!=PackageManager.PERMISSION_GRANTED){
@@ -121,28 +178,111 @@ final class Downloads {
             });
         });
     }
-    private void enqueue(Link link,String agent){
+    private void enqueue(String url, String name, String agent, String mime, String referer) {
         try{
-            DownloadManager.Request r=new DownloadManager.Request(Uri.parse(link.url));
-            r.setTitle(link.name).setDescription("CineJoy · "+Uri.parse(link.url).getHost()).setNotificationVisibility(DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED);
+            DownloadManager.Request r=new DownloadManager.Request(Uri.parse(url));
+            r.setTitle(name).setDescription("CineJoy · "+Uri.parse(url).getHost()).setNotificationVisibility(DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED);
             // Distinct destinations avoid overwriting an earlier download of the same title.
-            r.setDestinationInExternalPublicDir(Environment.DIRECTORY_DOWNLOADS,"CineJoy/"+System.currentTimeMillis()+"-"+link.name);
-            if(link.mime!=null)r.setMimeType(link.mime.split(";")[0]);
+            r.setDestinationInExternalPublicDir(Environment.DIRECTORY_DOWNLOADS,"CineJoy/"+System.currentTimeMillis()+"-"+name);
+            if(mime!=null)r.setMimeType(mime.split(";")[0]);
             if(agent!=null)r.addRequestHeader("User-Agent",agent);
-            r.addRequestHeader("Referer","https://cinejoy.pk/");
+            r.addRequestHeader("Referer",referer);
             // Never copy login cookies or authorization headers to a third-party redirect chain.
             long id=manager.enqueue(r);log.record("INFO","download","Download Manager transfer enqueued · id "+id);
             Toast.makeText(activity,"Download started. See notifications or App tools → Downloads.",Toast.LENGTH_LONG).show();
         }catch(Exception e){lastIssue="Download enqueue: "+e.getClass().getSimpleName();log.record("ERROR","download",lastIssue);new AlertDialog.Builder(activity).setTitle("Download could not start").setMessage("Check available storage and that Android Download Manager is enabled.").setPositiveButton("Close",null).show();}
     }
-    private void providerPrompt(String url){new AlertDialog.Builder(activity).setTitle("Open download provider").setMessage("This link opens a webpage, not the file. Use the provider’s download button; a file response will be passed to Android Download Manager.").setPositiveButton("Open provider",(d,w)->provider(url)).setNegativeButton("Cancel",null).show();}
-    @SuppressWarnings("SetJavaScriptEnabled") private void provider(String url){
-        if(closed||!NavigationPolicy.https(url))return;
-        WebView v=new WebView(activity);v.setBackgroundColor(Color.BLACK);v.getSettings().setJavaScriptEnabled(true);v.getSettings().setDomStorageEnabled(true);v.getSettings().setAllowFileAccess(false);v.getSettings().setAllowContentAccess(false);v.getSettings().setMixedContentMode(WebSettings.MIXED_CONTENT_NEVER_ALLOW);
-        v.setWebViewClient(new WebViewClient(){@Override public boolean shouldOverrideUrlLoading(WebView w,WebResourceRequest r){return !NavigationPolicy.https(r.getUrl().toString());}});
-        AlertDialog page=new AlertDialog.Builder(activity).setTitle("Download provider · "+Uri.parse(url).getHost()).setView(v).setNegativeButton("Close",null).setNeutralButton("Browser",(d,w)->{try{activity.startActivity(new Intent(Intent.ACTION_VIEW,Uri.parse(url)));}catch(ActivityNotFoundException ignored){}}).create();
-        v.setDownloadListener((u,a,cd,m,n)->{page.dismiss();offer(u,"",a,cd,m);});
-        providers.add(page);page.setOnDismissListener(d->{providers.remove(page);v.stopLoading();v.destroy();});page.show();page.getWindow().setLayout(-1,-1);v.loadUrl(url);
+    private void providerPrompt(String url, String referer) {
+        showLinkDialog(new AlertDialog.Builder(activity).setTitle("Open download provider")
+                .setMessage("Open the provider page and choose its download button.")
+                .setPositiveButton("Open provider", (d, w) -> provider(url, referer))
+                .setNegativeButton("Cancel", null));
+    }
+
+    @SuppressWarnings("SetJavaScriptEnabled")
+    private void provider(String url, String referer) {
+        if (closed || !NavigationPolicy.https(url)) return;
+        WebView web = new WebView(activity);
+        web.setBackgroundColor(Color.BLACK);
+        WebSettings settings = web.getSettings();
+        settings.setJavaScriptEnabled(true);
+        settings.setDomStorageEnabled(true);
+        settings.setAllowFileAccess(false);
+        settings.setAllowContentAccess(false);
+        settings.setMixedContentMode(WebSettings.MIXED_CONTENT_NEVER_ALLOW);
+        settings.setSafeBrowsingEnabled(true);
+
+        LinearLayout content = GlassUi.column(activity);
+        TextView status = GlassUi.label(activity, network.status(), 13, GlassUi.WHITE, false);
+        int pad = GlassUi.dp(activity, 14);
+        status.setPadding(pad, pad, pad, pad);
+        content.addView(status, new LinearLayout.LayoutParams(-1, -2));
+        content.addView(web, new LinearLayout.LayoutParams(-1, 0, 1));
+        web.setWebViewClient(new WebViewClient() {
+            @Override public boolean shouldOverrideUrlLoading(WebView view, WebResourceRequest request) {
+                return !NavigationPolicy.https(request.getUrl().toString());
+            }
+
+            @Override public void onPageStarted(WebView view, String address, android.graphics.Bitmap icon) {
+                status.setText(network.status());
+            }
+
+            @Override public void onReceivedHttpError(WebView view, WebResourceRequest request, WebResourceResponse response) {
+                if (!request.isForMainFrame()) return;
+                int code = response.getStatusCode();
+                lastIssue = DownloadProbe.serverMessage(code);
+                status.setText(lastIssue);
+                log.record("WARN", "download-provider", "HTTP " + code + " · "
+                        + LogSanitizer.url(request.getUrl().toString()));
+            }
+
+            @Override public void onReceivedError(WebView view, WebResourceRequest request, WebResourceError error) {
+                if (!request.isForMainFrame()) return;
+                lastIssue = "The provider page could not load.";
+                status.setText(lastIssue + " " + network.status());
+                log.record("WARN", "download-provider", "WebView error " + error.getErrorCode());
+            }
+        });
+        AlertDialog page = new AlertDialog.Builder(activity)
+                .setTitle("Download provider · " + Uri.parse(url).getHost()).setView(content)
+                .setNegativeButton("Close", null)
+                .setNeutralButton("Browser", (d, w) -> {
+                    String current = web.getUrl();
+                    try {
+                        activity.startActivity(new Intent(Intent.ACTION_VIEW,
+                                Uri.parse(NavigationPolicy.https(current) ? current : url)));
+                    } catch (ActivityNotFoundException ignored) { }
+                }).create();
+        web.setDownloadListener((address, agent, disposition, mime, bytes) -> {
+            if (closed || !page.isShowing()) return;
+            String current = web.getUrl();
+            if (!NavigationPolicy.https(address) || !fileResponse(address, disposition, mime)) {
+                unsupportedDownload();
+                return;
+            }
+            page.dismiss();
+            fromWebView(address, agent, disposition, mime, bytes, current == null ? url : current);
+        });
+        providers.add(page);
+        page.setOnDismissListener(d -> {
+            providers.remove(page);
+            web.stopLoading();
+            web.destroy();
+        });
+        page.show();
+        page.getWindow().setLayout(-1, -1);
+
+        // The proxy override applies to every WebView in this process. Wait before reading the first page.
+        network.apply(network.mode(), error -> {
+            if (closed || !page.isShowing()) return;
+            if (error != null) {
+                status.setText(error);
+                lastIssue = error;
+                return;
+            }
+            status.setText(network.status());
+            web.loadUrl(url, Collections.singletonMap("Referer", referer));
+        });
     }
     void show() {
         if (closed || (dialog != null && dialog.isShowing())) return;
@@ -318,6 +458,6 @@ final class Downloads {
         if (bytes < 1073741824L) return String.format(Locale.US, "%.1f MB", bytes / 1048576.0);
         return String.format(Locale.US, "%.2f GB", bytes / 1073741824.0);
     }
-    private String failure(int reason){switch(reason){case DownloadManager.ERROR_INSUFFICIENT_SPACE:return "Not enough storage";case DownloadManager.ERROR_FILE_ALREADY_EXISTS:return "File already exists";case DownloadManager.ERROR_HTTP_DATA_ERROR:return "Connection interrupted";case DownloadManager.ERROR_UNHANDLED_HTTP_CODE:return "Provider rejected the link";default:return "Android error "+reason;}}
-    void close(){closed=true;handler.removeCallbacksAndMessages(null);worker.shutdownNow();libraryWorker.shutdownNow();if(playbackChoice!=null)playbackChoice.dismiss();if(dialog!=null)dialog.dismiss();for(AlertDialog p:new ArrayList<>(providers))p.dismiss();}
+    private String failure(int reason){switch(reason){case 401:case 403:case 429:return DownloadProbe.serverMessage(reason);case DownloadManager.ERROR_INSUFFICIENT_SPACE:return "Not enough storage";case DownloadManager.ERROR_FILE_ALREADY_EXISTS:return "File already exists";case DownloadManager.ERROR_HTTP_DATA_ERROR:return "Connection interrupted";case DownloadManager.ERROR_UNHANDLED_HTTP_CODE:return "Provider rejected the link";default:return "Android error "+reason;}}
+    void close(){closed=true;handler.removeCallbacksAndMessages(null);worker.shutdownNow();libraryWorker.shutdownNow();if(linkDialog!=null)linkDialog.dismiss();if(playbackChoice!=null)playbackChoice.dismiss();if(dialog!=null)dialog.dismiss();for(AlertDialog p:new ArrayList<>(providers))p.dismiss();}
 }

@@ -73,7 +73,7 @@ public class MainActivity extends Activity {
         if(state==null&&!liveMode&&bundle.pending())bundle.apply();
         announcement=new ReleaseAnnouncement(this,state!=null&&state.getBoolean("release-shown",false));
         try{readinessScript=bundle.read("android-ready.js");}catch(java.io.IOException e){throw new IllegalStateException("Missing readiness script",e);}
-        buildViews();downloads=new Downloads(this,logs);configureWebView();watchConnectivity();
+        buildViews();downloads=new Downloads(this,logs,appNetwork);configureWebView();watchConnectivity();
         diagnosticUi=new DiagnosticsUi(this,logs,bundle,()->{if(debugBridge!=null)debugBridge.sync();},()->{setLive(false);open(currentUrl);},this::networkSettings);
         appUpdates = new AppUpdateUi(this, this::scheduleAnnouncement);
         updatePromptShown = state != null && state.getBoolean("update-prompt-shown");
@@ -81,7 +81,7 @@ public class MainActivity extends Activity {
         try{debugBridge=new DebugBridge(web,logs,bundle.read("android-debug.js"));}catch(java.io.IOException e){logs.record("ERROR","debug","Missing diagnostic script");}
         try{subtitleBridge=new SubtitleBridge(web,logs,bundle.read("android-subtitles.js"));}catch(java.io.IOException e){logs.record("ERROR","subtitle","Missing subtitle adapter");}
         try{siteBridge=new SiteBridge(web,bundle.read("android-site.js"),new SiteBridge.Listener(){
-            public void download(String url,String name){downloadIntentUntil=0;downloads.offer(url,name,web.getSettings().getUserAgentString(),null,null);}
+            public void download(String url,String name){downloadIntentUntil=0;downloads.offer(url,name,web.getSettings().getUserAgentString(),web.getUrl());}
             public void downloadIntent(boolean active){downloadIntentUntil=active?SystemClock.elapsedRealtime()+2500:0;}
             public void externalLink(String url){
                 if(browserLinks.authorize(url))return;
@@ -144,7 +144,7 @@ public class MainActivity extends Activity {
                 if(browserLinks.authorize(url))return true;
                 if(AuthPolicy.callbackProvider(url)!=null){handleIncomingLink(url);return true;}
                 if(NavigationPolicy.trusted(url))return false;
-                if(NavigationPolicy.https(url)&&(SystemClock.elapsedRealtime()<downloadIntentUntil||(r.hasGesture()&&DownloadPolicy.fileResponse(null,null,Uri.parse(url).getPath())))){downloadIntentUntil=0;downloads.offer(url,"",v.getSettings().getUserAgentString(),null,null);}
+                if(NavigationPolicy.https(url)&&(SystemClock.elapsedRealtime()<downloadIntentUntil||(r.hasGesture()&&DownloadPolicy.fileResponse(null,null,Uri.parse(url).getPath())))){downloadIntentUntil=0;downloads.offer(url,"",v.getSettings().getUserAgentString(),v.getUrl());}
                 else logs.record("WARN","navigation","Blocked unrequested external navigation · gesture="+r.hasGesture()+" · "+PopupPolicy.destination(url));
                 return true;
             }
@@ -223,7 +223,7 @@ public class MainActivity extends Activity {
                         switch(action){
                             case AUTH:browserLinks.authorize(url);break;
                             case AUTH_RETURN:handleIncomingLink(url);break;
-                            case DOWNLOAD:downloadIntentUntil=0;downloads.offer(url,"",web.getSettings().getUserAgentString(),null,null);break;
+                            case DOWNLOAD:downloadIntentUntil=0;downloads.offer(url,"",web.getSettings().getUserAgentString(),web.getUrl());break;
                             case IN_APP:open(url);break;
                             default:break; // No toast, dialog, browser launch or change to playback.
                         }
@@ -239,7 +239,7 @@ public class MainActivity extends Activity {
                 ((WebView.WebViewTransport)result.obj).setWebView(popup);result.sendToTarget();handler.postDelayed(()->{if(popups.contains(popup)){logs.record("INFO","popup","Closed empty or unresolved popup after 10 seconds");destroyPopup(popup);}},10000);return true;
             }
         });
-        web.setDownloadListener((url,agent,disposition,mime,size)->downloads.offer(url,"",agent,disposition,mime));
+        web.setDownloadListener((url,agent,disposition,mime,size)->downloads.fromWebView(url,agent,disposition,mime,size,web.getUrl()));
     }
     private static boolean isAccountSignInRequest(WebResourceRequest request) {
         Uri url = request.getUrl();

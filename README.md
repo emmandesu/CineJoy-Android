@@ -4,7 +4,7 @@
 
 CineJoy Android is an independent client by **EMFLO** for the CineJoy website. It combines Android System WebView with a Rust core for secure DNS, URL handling, and asset verification. The website provides the catalogue, accounts, and player.
 
-[Download v3.0.8](../../releases/tag/v3.0.8) · [Report an issue](../../issues) · [Build guide](#build-from-source) · [MIT license](LICENSE)
+[Download v3.0.9](../../releases/tag/v3.0.9) · [Report an issue](../../issues) · [Build guide](#build-from-source) · [MIT license](LICENSE)
 
 ### Downloads
 
@@ -12,9 +12,9 @@ Requires Android 8.0 or later. The app targets Android 16 (API 36). Install one 
 
 | APK | Device |
 | --- | --- |
-| [arm64-v8a](../../releases/download/v3.0.8/CineJoy-3.0.8-arm64-v8a.apk) | Most current Android phones, including Xiaomi 13 Ultra |
-| [armeabi-v7a](../../releases/download/v3.0.8/CineJoy-3.0.8-armeabi-v7a.apk) | Android devices that require 32-bit ARM |
-| [x86_64](../../releases/download/v3.0.8/CineJoy-3.0.8-x86_64.apk) | 64-bit Intel/AMD Android devices and emulators |
+| [arm64-v8a](../../releases/download/v3.0.9/CineJoy-3.0.9-arm64-v8a.apk) | Most current Android phones, including Xiaomi 13 Ultra |
+| [armeabi-v7a](../../releases/download/v3.0.9/CineJoy-3.0.9-armeabi-v7a.apk) | Android devices that require 32-bit ARM |
+| [x86_64](../../releases/download/v3.0.9/CineJoy-3.0.9-x86_64.apk) | 64-bit Intel/AMD Android devices and emulators |
 
 Each APK contains the corresponding Rust library. The release also includes the libraries as separate ZIP files and SHA-256 checksums. To check your device's ABI, run `adb shell getprop ro.product.cpu.abilist`.
 
@@ -43,6 +43,8 @@ To refresh the bundled website manually, open **App tools → Diagnostics → We
 ### Downloaded files
 
 Open **App tools → General → Downloads** to see completed CineJoy downloads and active transfers. Tap a saved video or audio file to choose **Play in CineJoy** or **Play in external player**. Use **Open downloaded file** to add an older local file from Android's picker. The Media3 player plays local files from Downloads. Website streaming uses the site's own player.
+
+The provider popup and the initial link check use **App tools → Connection → DNS & connection**. When WebView reaches a downloadable file, CineJoy passes its URL to Android Download Manager without another probe. Android Download Manager owns the background transfer and uses Android's network settings.
 
 ### Build from source
 
