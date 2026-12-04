@@ -3,13 +3,19 @@ package pk.cinejoy.app;
 import android.app.DownloadManager;
 import android.content.ContentResolver;
 import android.content.Context;
+import android.content.Intent;
 import android.content.SharedPreferences;
+import android.content.pm.PackageManager;
 import android.database.Cursor;
 import android.graphics.Bitmap;
 import android.graphics.BitmapFactory;
 import android.media.MediaMetadataRetriever;
 import android.net.Uri;
+import android.os.Environment;
 import android.os.ParcelFileDescriptor;
+import android.os.Process;
+import android.os.StatFs;
+import android.provider.DocumentsContract;
 import android.provider.OpenableColumns;
 import android.util.AtomicFile;
 import android.util.LruCache;
@@ -33,6 +39,7 @@ import org.json.JSONObject;
 final class DownloadLibrary {
     private static final String PICKED_FILES = "picked-files";
     private static final String HIDDEN_FAILURES = "hidden-failures";
+    private static final String POSTER_GRID = "poster-grid";
     private final Context context;
     private final DownloadManager manager;
     private final SharedPreferences preferences;
@@ -63,15 +70,17 @@ final class DownloadLibrary {
         final DownloadMetadata movie;
         final Bitmap cover;
         final DownloadMedia media;
+        final int width;
+        final int height;
 
         Entry(long id, Uri uri, String title, String mime, int status, int reason,
               long bytes, long size, long durationMs, DownloadMetadata movie, Bitmap cover) {
-            this(id, uri, title, mime, status, reason, bytes, size, durationMs, movie, cover, null, null);
+            this(id, uri, title, mime, status, reason, bytes, size, durationMs, movie, cover, null, null, 0, 0);
         }
 
         Entry(long id, Uri uri, String title, String mime, int status, int reason,
               long bytes, long size, long durationMs, DownloadMetadata movie, Bitmap cover,
-              DownloadMedia media, String label) {
+              DownloadMedia media, String label, int width, int height) {
             this.id = id;
             this.uri = uri;
             this.title = label != null ? label : movie != null ? movie.title : title;
@@ -85,11 +94,14 @@ final class DownloadLibrary {
             this.movie = movie;
             this.cover = cover;
             this.media = media;
+            this.width = width;
+            this.height = height;
         }
 
         boolean complete() { return status == DownloadManager.STATUS_SUCCESSFUL; }
         boolean failed() { return status == DownloadManager.STATUS_FAILED; }
         boolean playable() { return complete() && uri != null && (media != null || isMedia(filename, mime)); }
+        String quality() { return videoQuality(width, height); }
 
         @Override public boolean equals(Object other) {
             if (!(other instanceof Entry)) return false;
@@ -97,7 +109,7 @@ final class DownloadLibrary {
             return id == entry.id && status == entry.status && reason == entry.reason
                     && bytes == entry.bytes && size == entry.size && durationMs == entry.durationMs
                     && title.equals(entry.title) && Objects.equals(mime, entry.mime)
-                    && media == entry.media
+                    && media == entry.media && width == entry.width && height == entry.height
                     && Objects.equals(movie == null ? null : movie.json(),
                             entry.movie == null ? null : entry.movie.json())
                     && (cover == null) == (entry.cover == null)
@@ -116,14 +128,61 @@ final class DownloadLibrary {
         final String mime;
         final DownloadMedia media;
         final String embeddedTitle;
-        Metadata(long size, long durationMs, long modified, String mime, DownloadMedia media, String embeddedTitle) {
+        final int width;
+        final int height;
+        Metadata(long size, long durationMs, long modified, String mime, DownloadMedia media,
+                 String embeddedTitle, int width, int height) {
             this.size = size;
             this.durationMs = durationMs;
             this.modified = modified;
             this.mime = mime;
             this.media = media;
             this.embeddedTitle = embeddedTitle;
+            this.width = width;
+            this.height = height;
         }
+    }
+
+    static String videoQuality(int width, int height) {
+        if (width <= 0 || height <= 0) return "";
+        int shorter = Math.min(width, height);
+        int longer = Math.max(width, height);
+        // The long edge also identifies cropped, widescreen encodes.
+        if (shorter >= 1080 || longer >= 1920) return "UHD";
+        if (shorter >= 720 || longer >= 1280) return "HD";
+        return "SD";
+    }
+
+    boolean posterGrid() { return preferences.getBoolean(POSTER_GRID, false); }
+
+    void setPosterGrid(boolean enabled) { preferences.edit().putBoolean(POSTER_GRID, enabled).apply(); }
+
+    static final class Storage {
+        final long total;
+        final long free;
+        final long cineJoy;
+
+        Storage(long total, long free, long cineJoy) {
+            this.total = Math.max(0, total);
+            this.free = Math.max(0, Math.min(this.total, free));
+            this.cineJoy = Math.max(0, Math.min(this.total - this.free, cineJoy));
+        }
+    }
+
+    Storage storage(List<Entry> entries) {
+        long cineJoy = 0;
+        for (Entry entry : entries) {
+            // Files picked from other apps are shortcuts and belong to other storage usage.
+            if (entry.id != 0) cineJoy += Math.max(0, entry.complete() ? entry.size : entry.bytes);
+        }
+        File folder = context.getExternalFilesDir(Environment.DIRECTORY_DOWNLOADS);
+        if (folder != null) {
+            try {
+                StatFs volume = new StatFs(folder.getPath());
+                return new Storage(volume.getTotalBytes(), volume.getAvailableBytes(), cineJoy);
+            } catch (IllegalArgumentException ignored) { }
+        }
+        return new Storage(0, 0, 0);
     }
 
     List<Entry> entries() {
@@ -215,7 +274,7 @@ final class DownloadLibrary {
             } else label = info.media == null ? filename : info.media.filename(filename);
         }
         return new Entry(id, uri, filename, info.mime, DownloadManager.STATUS_SUCCESSFUL, 0,
-                bytes, info.size, info.durationMs, movie, cover, info.media, label);
+                bytes, info.size, info.durationMs, movie, cover, info.media, label, info.width, info.height);
     }
 
     private static String titleKey(long id, Uri uri) {
@@ -235,6 +294,57 @@ final class DownloadLibrary {
         Set<String> files = new HashSet<>(preferences.getStringSet(PICKED_FILES, Collections.emptySet()));
         files.add(uri.toString());
         preferences.edit().putStringSet(PICKED_FILES, files).apply();
+    }
+
+    boolean canDelete(Entry entry) {
+        if (!entry.complete() || entry.uri == null) return false;
+        if (entry.id != 0) return true;
+        Uri uri = entry.uri;
+        if (!DocumentsContract.isDocumentUri(context, uri)
+                || context.checkUriPermission(uri, Process.myPid(), Process.myUid(),
+                        Intent.FLAG_GRANT_WRITE_URI_PERMISSION) != PackageManager.PERMISSION_GRANTED) return false;
+        try (Cursor cursor = context.getContentResolver().query(uri,
+                new String[]{DocumentsContract.Document.COLUMN_FLAGS}, null, null, null)) {
+            return cursor != null && cursor.moveToFirst()
+                    && (cursor.getInt(0) & DocumentsContract.Document.FLAG_SUPPORTS_DELETE) != 0;
+        } catch (RuntimeException unavailable) {
+            return false;
+        }
+    }
+
+    boolean removeSaved(Entry entry, boolean deleteFile) {
+        if (!entry.complete() || entry.uri == null) return false;
+        Uri uri = entry.uri;
+        try {
+            if (entry.id < 0) {
+                if (!deleteFile || !ManagedDownloads.get(context).deleteCompleted(entry.id)) return false;
+            } else if (entry.id > 0) {
+                try (Cursor rows = manager.query(new DownloadManager.Query().setFilterById(entry.id))) {
+                    if (!deleteFile || rows == null || !rows.moveToFirst()
+                            || number(rows, DownloadManager.COLUMN_STATUS) != DownloadManager.STATUS_SUCCESSFUL) return false;
+                }
+                if (manager.remove(entry.id) != 1) return false;
+            } else {
+                if (deleteFile && (!canDelete(entry)
+                        || !DocumentsContract.deleteDocument(context.getContentResolver(), uri))) return false;
+                Set<String> files = new HashSet<>(preferences.getStringSet(PICKED_FILES, Collections.emptySet()));
+                files.remove(uri.toString());
+                preferences.edit().putStringSet(PICKED_FILES, files).apply();
+                for (android.content.UriPermission permission : context.getContentResolver().getPersistedUriPermissions()) {
+                    if (!uri.equals(permission.getUri())) continue;
+                    int flags = (permission.isReadPermission() ? Intent.FLAG_GRANT_READ_URI_PERMISSION : 0)
+                            | (permission.isWritePermission() ? Intent.FLAG_GRANT_WRITE_URI_PERMISSION : 0);
+                    try { context.getContentResolver().releasePersistableUriPermission(uri, flags); }
+                    catch (SecurityException ignored) { }
+                }
+            }
+        } catch (java.io.FileNotFoundException | RuntimeException unavailable) {
+            return false;
+        }
+        preferences.edit().remove(titleKey(entry.id, uri)).apply();
+        if (entry.id != 0) removeMovie(entry.id);
+        metadata.remove(uri);
+        return true;
     }
 
     void hideFailure(long id) {
@@ -324,6 +434,8 @@ final class DownloadLibrary {
             Metadata known = metadata.get(uri);
             if (known != null && known.size == size && known.modified == modified) return known;
             long duration = -1;
+            int width = 0;
+            int height = 0;
             String embeddedTitle = "";
             DownloadMedia media = DownloadMedia.read(context.getContentResolver(), uri);
             if (media != null) mime = media.mime;
@@ -342,6 +454,8 @@ final class DownloadLibrary {
                     if (value != null) duration = Long.parseLong(value);
                     String detected = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_MIMETYPE);
                     if (media == null && isMedia("", detected)) mime = detected;
+                    width = dimension(retriever, MediaMetadataRetriever.METADATA_KEY_VIDEO_WIDTH);
+                    height = dimension(retriever, MediaMetadataRetriever.METADATA_KEY_VIDEO_HEIGHT);
                     if (movie == null && genericName) {
                         String valueTitle = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_TITLE);
                         if (valueTitle != null) embeddedTitle = valueTitle.replaceAll("[\\p{Cntrl}\\p{Cf}]", " ").trim();
@@ -353,12 +467,18 @@ final class DownloadLibrary {
                     try { retriever.release(); } catch (IOException | RuntimeException ignored) { }
                 }
             }
-            Metadata info = new Metadata(size, duration, modified, mime, media, embeddedTitle);
+            Metadata info = new Metadata(size, duration, modified, mime, media, embeddedTitle, width, height);
             metadata.put(uri, info);
             return info;
         } catch (IOException | RuntimeException unavailable) {
             return null;
         }
+    }
+
+    private static int dimension(MediaMetadataRetriever retriever, int key) {
+        String value = retriever.extractMetadata(key);
+        try { return value == null ? 0 : Integer.parseInt(value); }
+        catch (NumberFormatException invalid) { return 0; }
     }
 
     static boolean isMedia(String title, String mime) {

@@ -182,6 +182,9 @@ final class GlassUi {
                 case "more":c.drawCircle(5,12,1,p);c.drawCircle(12,12,1,p);c.drawCircle(19,12,1,p);break;
                 case "chevron":path(c,9,6,15,12,9,18);break;
                 case "back":path(c,14,5,7,12,14,19);line(c,7,12,21,12);break;
+                case "trash":path(c,5,6,19,6);path(c,8,6,9,3,15,3,16,6);path(c,6,6,7,21,17,21,18,6);line(c,10,10,10,17);line(c,14,10,14,17);break;
+                case "list":line(c,8,5,21,5);line(c,8,12,21,12);line(c,8,19,21,19);for(int y=5;y<=19;y+=7)c.drawCircle(3,y,.65f,p);break;
+                case "grid":for(int x=3;x<=14;x+=11)for(int y=3;y<=14;y+=11)c.drawRoundRect(x,y,x+7,y+7,1,1,p);break;
                 case "pause":line(c,9,5,9,19);line(c,15,5,15,19);break;
                 case "play":path(c,8,4,20,12,8,20,8,4);break;
                 case "info":c.drawCircle(12,12,9,p);line(c,12,11,12,17);c.drawCircle(12,7,0.4f,p);break;

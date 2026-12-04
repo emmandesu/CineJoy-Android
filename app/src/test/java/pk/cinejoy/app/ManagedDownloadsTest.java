@@ -40,6 +40,8 @@ public final class ManagedDownloadsTest {
 
         downloads.pause(job.id);
         assertEquals(DownloadManager.STATUS_PAUSED, job.state);
+        assertFalse(downloads.deleteCompleted(job.id));
+        assertArrayEquals(partial, contents(app, job));
         assertTrue(downloads.resume(job.id, false));
         assertSame(job, downloads.claim());
         downloads.transfer(job, new OkHttpClient.Builder().addInterceptor(chain -> {
@@ -83,6 +85,15 @@ public final class ManagedDownloadsTest {
         assertEquals(details.durationMs, updated.durationMs);
         assertNotNull(updated.cover);
         assertTrue(updated.playable());
+
+        android.net.Uri savedUri = job.uri;
+        assertFalse(library.removeSaved(updated, false));
+        assertArrayEquals(movie, contents(app, job));
+        assertTrue(library.removeSaved(updated, true));
+        assertTrue(library.entries().isEmpty());
+        assertThrows(java.io.FileNotFoundException.class,
+                () -> app.getContentResolver().openInputStream(savedUri));
+        assertFalse(library.removeSaved(updated, true));
     }
 
     private static Response.Builder response(Request request, int code, byte[] data, long size) {

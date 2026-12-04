@@ -13,6 +13,23 @@ import org.robolectric.annotation.Config;
 @RunWith(RobolectricTestRunner.class)
 @Config(sdk = 28)
 public final class DownloadMetadataTest {
+    @Test public void classifyActualVideoDimensionsIncludingCroppedAndRotatedVideo() {
+        assertEquals("UHD", DownloadLibrary.videoQuality(1920, 1080));
+        assertEquals("UHD", DownloadLibrary.videoQuality(800, 1920));
+        assertEquals("UHD", DownloadLibrary.videoQuality(3840, 2160));
+        assertEquals("HD", DownloadLibrary.videoQuality(1280, 720));
+        assertEquals("HD", DownloadLibrary.videoQuality(1280, 536));
+        assertEquals("SD", DownloadLibrary.videoQuality(854, 480));
+        assertEquals("", DownloadLibrary.videoQuality(0, 0));
+    }
+
+    @Test public void storageNeverCountsMoreCineJoyBytesThanTheVolumeUses() {
+        DownloadLibrary.Storage storage = new DownloadLibrary.Storage(100, 80, 30);
+        assertEquals(100, storage.total);
+        assertEquals(80, storage.free);
+        assertEquals(20, storage.cineJoy);
+    }
+
     @Test public void movieTitleSurvivesGenericFilenameAndKeepsKnownExtension() throws Exception {
         DownloadMetadata movie = DownloadMetadata.read(new JSONObject()
                 .put("title", "The Shining").put("durationMinutes", 144)

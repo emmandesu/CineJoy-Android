@@ -144,6 +144,13 @@ final class ManagedDownloads {
         return job == null ? null : job.movie;
     }
 
+    synchronized boolean deleteCompleted(long id) {
+        Job job = jobs.get(id);
+        if (job == null || job.running || job.state != DownloadManager.STATUS_SUCCESSFUL || !delete(job.uri)) return false;
+        forget(job);
+        return true;
+    }
+
     synchronized boolean attachMovie(long id, DownloadMetadata movie, DownloadMedia media) {
         Job job = jobs.get(id);
         if (job == null || job.state != DownloadManager.STATUS_SUCCESSFUL) return false;
@@ -504,14 +511,20 @@ final class ManagedDownloads {
 
     private void remove(Job job) {
         delete(job.uri);
+        forget(job);
+    }
+
+    private void forget(Job job) {
         jobs.remove(job.id);
+        repairs.remove(job.id);
         preferences.edit().remove(Long.toString(job.id)).apply();
     }
 
-    private void delete(Uri uri) {
-        try { context.getContentResolver().delete(uri, null, null); }
+    private boolean delete(Uri uri) {
+        try { return context.getContentResolver().delete(uri, null, null) > 0; }
         catch (RuntimeException error) {
-            DebugLog.get(context).record("WARN", "download-state", "Could not remove a partial download");
+            DebugLog.get(context).record("WARN", "download-state", "Storage provider could not delete a download");
+            return false;
         }
     }
 

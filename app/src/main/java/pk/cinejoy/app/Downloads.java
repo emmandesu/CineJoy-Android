@@ -10,6 +10,7 @@ import android.net.Uri;
 import android.os.*;
 import android.webkit.*;
 import android.provider.Settings;
+import android.text.TextUtils;
 import android.view.Gravity;
 import android.view.View;
 import android.widget.*;
@@ -46,10 +47,12 @@ final class Downloads {
     private final ExecutorService worker=Executors.newSingleThreadExecutor();
     private final ExecutorService libraryWorker=Executors.newSingleThreadExecutor();
     private Dialog dialog;
+    private LibraryPage libraryPage;
     private DownloadMetadata pageMovie;
     private Dialog playbackChoice;
     private Dialog linkDialog;
     private Dialog cancelDialog;
+    private Dialog deleteDialog;
     private final List<Dialog> providers=new ArrayList<>();
     private Runnable permissionAction;
     private boolean closed, probing;
@@ -207,7 +210,8 @@ final class Downloads {
     }
     private void browseFile(){
         // Android's picker grants access to the selected document, not the whole storage.
-        Intent pick=new Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("*/*").addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+        Intent pick=new Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("*/*")
+                .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_GRANT_WRITE_URI_PERMISSION);
         try{activity.startActivityForResult(pick,72);}catch(ActivityNotFoundException e){Toast.makeText(activity,"No system file picker is available. Open your Files app instead.",Toast.LENGTH_LONG).show();}
     }
     void activityResult(int request,int result,Intent data){
@@ -215,7 +219,10 @@ final class Downloads {
         Uri uri=data.getData();if(!"content".equals(uri.getScheme())){Toast.makeText(activity,"Choose a file from the Android file picker.",Toast.LENGTH_LONG).show();return;}
         boolean persisted;
         try{
-            activity.getContentResolver().takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION);
+            boolean canWrite = (data.getFlags() & Intent.FLAG_GRANT_WRITE_URI_PERMISSION) != 0;
+            int flags = canWrite ? Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_GRANT_WRITE_URI_PERMISSION
+                    : Intent.FLAG_GRANT_READ_URI_PERMISSION;
+            activity.getContentResolver().takePersistableUriPermission(uri, flags);
             persisted = true;
         } catch (SecurityException e) {
             persisted = false;
@@ -498,9 +505,8 @@ final class Downloads {
         int pad = GlassUi.dp(activity, 20);
         content.setPadding(pad, 0, pad, pad);
         scroll.addView(content);
-        LinearLayout list = GlassUi.column(activity);
-        list.addView(GlassUi.label(activity, "Loading downloads…", 14, GlassUi.MUTED, false));
-        content.addView(list);
+        LibraryPage downloads = new LibraryPage(screen, content);
+        libraryPage = downloads;
         GlassUi.gap(content, 12);
         LinearLayout files = card(content);
         section(files, "Files on this device");
@@ -523,64 +529,148 @@ final class Downloads {
             if (dialog == screen) {
                 dialog = null;
                 pageMovie = null;
+                libraryPage = null;
             }
+            handler.removeCallbacks(downloads.refresh);
             if (onClose != null && !closed) onClose.run();
         });
         screen.show();
-        refresh(screen, list, null);
+        downloads.refresh.run();
     }
 
-    private void refresh(Dialog sheet, LinearLayout list, List<DownloadLibrary.Entry> previous) {
-        if (closed || dialog != sheet || !sheet.isShowing()) return;
-        libraryWorker.execute(() -> {
-            try {
-                List<DownloadLibrary.Entry> entries = library.entries();
-                handler.post(() -> {
-                    if (closed || dialog != sheet || !sheet.isShowing()) return;
-                    for (DownloadLibrary.Entry entry : entries) {
-                        if (entry.movie != null && entry.cover == null && !entry.failed()) fetchCover(entry.id, entry.movie);
-                    }
-                    if (!entries.equals(previous)) render(list, entries);
-                    boolean transferring = entries.stream().anyMatch(entry -> !entry.complete() && !entry.failed());
-                    handler.postDelayed(() -> refresh(sheet, list, entries), transferring ? 1500 : 4000);
-                });
-            } catch (RuntimeException e) {
-                handler.post(() -> {
-                    if (closed || dialog != sheet || !sheet.isShowing()) return;
-                    lastIssue = "Download status: " + e.getClass().getSimpleName();
-                    log.record("WARN", "download", lastIssue);
-                    list.removeAllViews();
-                    list.addView(GlassUi.label(activity, "Couldn’t load downloads. Try opening a file below.",
-                            14, GlassUi.MUTED, false));
-                    handler.postDelayed(() -> refresh(sheet, list, null), 4000);
-                });
-            }
-        });
-    }
+    private final class LibraryPage {
+        final Dialog screen;
+        final DownloadStorageView storage = new DownloadStorageView(activity);
+        final LinearLayout saved = GlassUi.column(activity);
+        final LinearLayout transfers = GlassUi.column(activity);
+        final Runnable refresh = this::load;
+        List<DownloadLibrary.Entry> savedEntries;
+        List<DownloadLibrary.Entry> transferEntries;
+        DownloadSwipeRow revealedRow;
+        boolean grid = library.posterGrid();
+        int gridColumns;
 
-    private void render(LinearLayout list, List<DownloadLibrary.Entry> entries) {
-        list.removeAllViews();
-        if (entries.isEmpty()) {
-            list.addView(GlassUi.label(activity, "No saved downloads yet.", 14, GlassUi.MUTED, false));
-            return;
+        LibraryPage(Dialog screen, LinearLayout content) {
+            this.screen = screen;
+            content.addView(storage, new LinearLayout.LayoutParams(-1, -2));
+            GlassUi.gap(content, 16);
+            saved.addView(GlassUi.label(activity, "Loading downloads…", 14, GlassUi.MUTED, false));
+            content.addView(saved, new LinearLayout.LayoutParams(-1, -2));
+            content.addView(transfers, new LinearLayout.LayoutParams(-1, -2));
         }
-        boolean completed = false;
-        for (DownloadLibrary.Entry entry : entries) {
-            if (!entry.complete()) continue;
-            if (!completed) {
-                section(list, "Saved files");
-                completed = true;
-            }
-            savedRow(list, entry);
+
+        boolean visible() { return !closed && libraryPage == this && screen.isShowing(); }
+
+        void load() {
+            if (!visible()) return;
+            handler.removeCallbacks(refresh);
+            libraryWorker.execute(() -> {
+                try {
+                    List<DownloadLibrary.Entry> entries = library.entries();
+                    DownloadLibrary.Storage volume = library.storage(entries);
+                    handler.post(() -> update(entries, volume));
+                } catch (RuntimeException e) {
+                    handler.post(() -> {
+                        if (!visible()) return;
+                        lastIssue = "Download status: " + e.getClass().getSimpleName();
+                        log.record("WARN", "download", lastIssue);
+                        if (savedEntries == null) {
+                            saved.removeAllViews();
+                            saved.addView(GlassUi.label(activity, "Couldn’t load downloads. Try opening a file below.",
+                                    14, GlassUi.MUTED, false));
+                        }
+                        schedule(4000);
+                    });
+                }
+            });
         }
-        boolean transfers = false;
-        for (DownloadLibrary.Entry entry : entries) {
-            if (entry.complete()) continue;
-            if (!transfers) {
-                section(list, "Transfers");
-                transfers = true;
+
+        void update(List<DownloadLibrary.Entry> entries, DownloadLibrary.Storage volume) {
+            if (!visible()) return;
+            storage.update(volume);
+            List<DownloadLibrary.Entry> completed = new ArrayList<>();
+            List<DownloadLibrary.Entry> pending = new ArrayList<>();
+            boolean transferring = false;
+            for (DownloadLibrary.Entry entry : entries) {
+                if (entry.movie != null && entry.cover == null && !entry.failed()) fetchCover(entry.id, entry.movie);
+                if (entry.complete()) completed.add(entry);
+                else {
+                    pending.add(entry);
+                    transferring |= !entry.failed();
+                }
             }
-            transferRow(list, entry);
+            if (!completed.equals(savedEntries) || grid && gridColumns != posterColumns()) {
+                savedEntries = completed;
+                showSaved();
+            }
+            if (!pending.equals(transferEntries)) {
+                transferEntries = pending;
+                transfers.removeAllViews();
+                if (!pending.isEmpty()) {
+                    GlassUi.gap(transfers, 8);
+                    section(transfers, "Transfers");
+                    for (DownloadLibrary.Entry entry : pending) transferRow(transfers, entry);
+                }
+            }
+            schedule(transferring ? 1500 : 4000);
+        }
+
+        private void schedule(long delay) {
+            handler.removeCallbacks(refresh);
+            handler.postDelayed(refresh, delay);
+        }
+
+        private void showSaved() {
+            revealedRow = null;
+            gridColumns = posterColumns();
+            saved.removeAllViews();
+            if (savedEntries.isEmpty()) {
+                saved.addView(GlassUi.label(activity, "No saved downloads yet.", 14, GlassUi.MUTED, false));
+                return;
+            }
+            LinearLayout heading = GlassUi.row(activity);
+            TextView title = GlassUi.label(activity, "Saved files", 17, GlassUi.WHITE, true);
+            if (Build.VERSION.SDK_INT >= 28) title.setAccessibilityHeading(true);
+            heading.addView(title, new LinearLayout.LayoutParams(0, -2, 1));
+            heading.addView(layoutButton(false), new LinearLayout.LayoutParams(
+                    GlassUi.dp(activity, 44), GlassUi.dp(activity, 44)));
+            LinearLayout.LayoutParams gridButton = new LinearLayout.LayoutParams(
+                    GlassUi.dp(activity, 44), GlassUi.dp(activity, 44));
+            gridButton.leftMargin = GlassUi.dp(activity, 6);
+            heading.addView(layoutButton(true), gridButton);
+            saved.addView(heading, new LinearLayout.LayoutParams(-1, -2));
+            GlassUi.gap(saved, 9);
+            if (grid) {
+                saved.addView(posterGrid(savedEntries, gridColumns), new LinearLayout.LayoutParams(-1, -2));
+            } else {
+                for (DownloadLibrary.Entry entry : savedEntries) {
+                    saved.addView(savedRow(entry, this::reveal), itemSpacing());
+                }
+            }
+        }
+
+        private View layoutButton(boolean forGrid) {
+            String label = forGrid ? "Grid view" : "List view";
+            FrameLayout button = new FrameLayout(activity);
+            boolean current = grid == forGrid;
+            GlassUi.tappable(button, 12, current);
+            button.setSelected(current);
+            button.setContentDescription(label);
+            int iconSize = GlassUi.dp(activity, 20);
+            button.addView(GlassUi.icon(activity, forGrid ? "grid" : "list", current ? GlassUi.PAGE : GlassUi.WHITE),
+                    new FrameLayout.LayoutParams(iconSize, iconSize, Gravity.CENTER));
+            button.setOnClickListener(view -> {
+                if (grid == forGrid) return;
+                grid = forGrid;
+                library.setPosterGrid(grid);
+                showSaved();
+            });
+            return button;
+        }
+
+        private void reveal(DownloadSwipeRow row) {
+            if (revealedRow != null && revealedRow != row) revealedRow.closeIfRevealed();
+            revealedRow = row;
         }
     }
 
@@ -592,14 +682,23 @@ final class Downloads {
     }
 
     private LinearLayout card(LinearLayout list) {
+        LinearLayout card = card();
+        list.addView(card, itemSpacing());
+        return card;
+    }
+
+    private LinearLayout card() {
         LinearLayout card = GlassUi.column(activity);
         card.setPadding(GlassUi.dp(activity, 16), GlassUi.dp(activity, 14),
                 GlassUi.dp(activity, 16), GlassUi.dp(activity, 14));
         card.setBackground(GlassUi.surface(activity, 23, false));
+        return card;
+    }
+
+    private LinearLayout.LayoutParams itemSpacing() {
         LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(-1, -2);
         params.bottomMargin = GlassUi.dp(activity, 10);
-        list.addView(card, params);
-        return card;
+        return params;
     }
 
     private String fileDetails(DownloadLibrary.Entry entry) {
@@ -630,7 +729,15 @@ final class Downloads {
         LinearLayout words = GlassUi.column(activity);
         words.addView(GlassUi.label(activity, entry.title, 16, GlassUi.WHITE, true));
         GlassUi.gap(words, 5);
-        words.addView(GlassUi.label(activity, detail, 13, GlassUi.MUTED, false));
+        LinearLayout facts = GlassUi.row(activity);
+        facts.addView(GlassUi.label(activity, detail, 13, GlassUi.MUTED, false),
+                new LinearLayout.LayoutParams(0, -2, 1));
+        if (!entry.quality().isEmpty()) {
+            LinearLayout.LayoutParams quality = new LinearLayout.LayoutParams(-2, -2);
+            quality.leftMargin = GlassUi.dp(activity, 7);
+            facts.addView(qualityBadge(entry), quality);
+        }
+        words.addView(facts);
         if (entry.movie != null && !entry.movie.summary.isEmpty()) {
             GlassUi.gap(words, 8);
             TextView synopsis = GlassUi.label(activity, entry.movie.summary, 13, GlassUi.MUTED, false);
@@ -645,8 +752,17 @@ final class Downloads {
         return row;
     }
 
-    private void savedRow(LinearLayout list, DownloadLibrary.Entry entry) {
-        LinearLayout card = card(list);
+    private TextView qualityBadge(DownloadLibrary.Entry entry) {
+        TextView badge = GlassUi.label(activity, entry.quality(), 10, GlassUi.WHITE, true);
+        badge.setBackground(GlassUi.surface(activity, 5, false));
+        badge.setPadding(GlassUi.dp(activity, 5), GlassUi.dp(activity, 3),
+                GlassUi.dp(activity, 5), GlassUi.dp(activity, 3));
+        badge.setContentDescription(entry.quality() + ", " + entry.width + " by " + entry.height);
+        return badge;
+    }
+
+    private View savedRow(DownloadLibrary.Entry entry, Consumer<DownloadSwipeRow> reveal) {
+        LinearLayout card = card();
         String details = fileDetails(entry);
         LinearLayout row = mediaHeader(entry, details, 3);
         row.addView(GlassUi.icon(activity, "chevron", GlassUi.MUTED),
@@ -655,8 +771,87 @@ final class Downloads {
         card.setMinimumHeight(GlassUi.dp(activity, 64));
         GlassUi.tappable(card, 23, false);
         card.setFocusable(true);
-        card.setContentDescription(entry.title + ", " + details);
-        card.setOnClickListener(view -> chooseFile(entry));
+        DownloadSwipeRow swipe = new DownloadSwipeRow(activity, card, () -> requestRemoval(entry), reveal);
+        savedActions(card, entry, () -> {
+            if (!swipe.closeIfRevealed()) chooseFile(entry);
+        });
+        return swipe;
+    }
+
+    private int posterColumns() {
+        int width = activity.getResources().getConfiguration().screenWidthDp;
+        return Math.max(2, Math.min(5, (width - 40) / 135));
+    }
+
+    private View posterGrid(List<DownloadLibrary.Entry> entries, int columns) {
+        LinearLayout grid = GlassUi.column(activity);
+        int gap = GlassUi.dp(activity, 12);
+        for (int start = 0; start < entries.size(); start += columns) {
+            LinearLayout row = GlassUi.row(activity);
+            row.setGravity(Gravity.TOP);
+            for (int column = 0; column < columns; column++) {
+                int index = start + column;
+                View tile = index < entries.size() ? posterTile(entries.get(index)) : new View(activity);
+                LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(0, -2, 1);
+                if (column > 0) params.leftMargin = gap;
+                row.addView(tile, params);
+            }
+            grid.addView(row, itemSpacing());
+        }
+        return grid;
+    }
+
+    private View posterTile(DownloadLibrary.Entry entry) {
+        LinearLayout tile = GlassUi.column(activity);
+        FrameLayout artwork = new FrameLayout(activity) {
+            @Override protected void onMeasure(int widthSpec, int heightSpec) {
+                int height = MeasureSpec.getSize(widthSpec) * 3 / 2;
+                super.onMeasure(widthSpec, MeasureSpec.makeMeasureSpec(height, MeasureSpec.EXACTLY));
+            }
+        };
+        artwork.setBackground(GlassUi.surface(activity, 16, false));
+        artwork.setClipToOutline(true);
+        ImageView cover = new ImageView(activity);
+        cover.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+        if (entry.cover == null) {
+            cover.setImageResource(R.drawable.winking_logo);
+            cover.setAlpha(.48f);
+            int mark = GlassUi.dp(activity, 42);
+            artwork.addView(cover, new FrameLayout.LayoutParams(mark, mark, Gravity.CENTER));
+        } else {
+            cover.setScaleType(ImageView.ScaleType.CENTER_CROP);
+            cover.setImageBitmap(entry.cover);
+            artwork.addView(cover, new FrameLayout.LayoutParams(-1, -1));
+        }
+        if (!entry.quality().isEmpty()) {
+            FrameLayout.LayoutParams corner = new FrameLayout.LayoutParams(-2, -2, Gravity.TOP | Gravity.END);
+            corner.setMargins(GlassUi.dp(activity, 8), GlassUi.dp(activity, 8),
+                    GlassUi.dp(activity, 8), 0);
+            artwork.addView(qualityBadge(entry), corner);
+        }
+        tile.addView(artwork, new LinearLayout.LayoutParams(-1, -2));
+        GlassUi.gap(tile, 8);
+        TextView title = GlassUi.label(activity, entry.title, 15, GlassUi.WHITE, true);
+        title.setMaxLines(2);
+        title.setEllipsize(TextUtils.TruncateAt.END);
+        tile.addView(title, new LinearLayout.LayoutParams(-1, -2));
+        int[][] states = new int[][]{new int[]{android.R.attr.state_focused}, new int[]{}};
+        tile.setForeground(new android.graphics.drawable.RippleDrawable(
+                new android.content.res.ColorStateList(states, new int[]{0x46FFFFFF, 0x28FFFFFF}),
+                null, new android.graphics.drawable.ColorDrawable(GlassUi.WHITE)));
+        savedActions(tile, entry, () -> chooseFile(entry));
+        return tile;
+    }
+
+    private void savedActions(View view, DownloadLibrary.Entry entry, Runnable open) {
+        view.setFocusable(true);
+        String quality = entry.quality().isEmpty() ? "" : ", " + entry.quality();
+        view.setContentDescription(entry.title + ", " + fileDetails(entry) + quality);
+        view.setOnClickListener(v -> open.run());
+        view.setOnLongClickListener(v -> {
+            requestRemoval(entry);
+            return true;
+        });
     }
 
     private void transferRow(LinearLayout list, DownloadLibrary.Entry entry) {
@@ -760,6 +955,49 @@ final class Downloads {
         prompt.show();
     }
 
+    private void requestRemoval(DownloadLibrary.Entry entry) {
+        if (closed || deleteDialog != null && deleteDialog.isShowing()) return;
+        Dialog origin = dialog;
+        libraryWorker.execute(() -> {
+            boolean canDelete = library.canDelete(entry);
+            handler.post(() -> {
+                if (dialog == origin) confirmRemoval(entry, canDelete);
+            });
+        });
+    }
+
+    private void confirmRemoval(DownloadLibrary.Entry entry, boolean deleteFile) {
+        if (closed || deleteDialog != null && deleteDialog.isShowing()) return;
+        String title = deleteFile ? "Delete this download?" : "Remove from Downloads?";
+        String warning = deleteFile
+                ? "This permanently deletes the file from your device."
+                : "CineJoy has read-only access. This removes the entry from Downloads and keeps the file.";
+        Dialog prompt = GlassUi.sheet(activity, title, entry.title);
+        deleteDialog = prompt;
+        LinearLayout content = GlassUi.content(prompt);
+        content.addView(GlassUi.label(activity, warning, 14, GlassUi.MUTED, false));
+        GlassUi.gap(content, 18);
+        content.addView(GlassUi.pillAction(activity, "close", "Keep file", true, prompt::dismiss),
+                new LinearLayout.LayoutParams(-1, -2));
+        GlassUi.gap(content, 10);
+        content.addView(GlassUi.pillAction(activity, "trash", deleteFile ? "Delete file" : "Remove entry", false, () -> {
+            prompt.dismiss();
+            libraryWorker.execute(() -> {
+                boolean removed = library.removeSaved(entry, deleteFile);
+                handler.post(() -> {
+                    if (closed) return;
+                    if (removed) requestedCovers.remove(entry.id);
+                    if (libraryPage != null) libraryPage.refresh.run();
+                    String message = removed
+                            ? (deleteFile ? "Download deleted." : "Entry removed.")
+                            : "CineJoy couldn’t remove this file.";
+                    Toast.makeText(activity, message, Toast.LENGTH_SHORT).show();
+                });
+            });
+        }), new LinearLayout.LayoutParams(-1, -2));
+        prompt.show();
+    }
+
     private void chooseFile(DownloadLibrary.Entry entry) {
         boolean hasDetails = entry.movie != null && (entry.cover != null || !entry.movie.summary.isEmpty());
         boolean generic = entry.filename.toLowerCase(Locale.ROOT).matches(".*\\.(bin|dat|download)$");
@@ -776,6 +1014,11 @@ final class Downloads {
         if (hasDetails) {
             content.addView(mediaHeader(entry, fileDetails(entry), 0));
             GlassUi.gap(content, 16);
+        }
+        if (!entry.quality().isEmpty()) {
+            String dimensions = entry.width + " × " + entry.height + " · " + entry.quality();
+            content.addView(GlassUi.label(activity, dimensions, 13, GlassUi.MUTED, false));
+            GlassUi.gap(content, 12);
         }
         content.addView(GlassUi.pillAction(activity, "play", entry.playable() ? "Play in CineJoy" : "Try in CineJoy", true, () -> {
             choice.dismiss();
@@ -800,6 +1043,11 @@ final class Downloads {
                 attachMovie(entry, pageDetails);
             }), new LinearLayout.LayoutParams(-1, -2));
         }
+        GlassUi.gap(content, 10);
+        content.addView(GlassUi.pillAction(activity, "trash", "Delete or remove download", false, () -> {
+            choice.dismiss();
+            requestRemoval(entry);
+        }), new LinearLayout.LayoutParams(-1, -2));
         choice.show();
     }
 
@@ -863,5 +1111,5 @@ final class Downloads {
         if (bytes < 1073741824L) return String.format(Locale.US, "%.1f MB", bytes / 1048576.0);
         return String.format(Locale.US, "%.2f GB", bytes / 1073741824.0);
     }
-    void close(){closed=true;handler.removeCallbacksAndMessages(null);worker.shutdownNow();libraryWorker.shutdownNow();artwork.dispatcher().cancelAll();artwork.connectionPool().evictAll();if(cancelDialog!=null)cancelDialog.dismiss();if(linkDialog!=null)linkDialog.dismiss();if(playbackChoice!=null)playbackChoice.dismiss();if(dialog!=null)dialog.dismiss();for(Dialog p:new ArrayList<>(providers))p.dismiss();}
+    void close(){closed=true;handler.removeCallbacksAndMessages(null);worker.shutdownNow();libraryWorker.shutdownNow();artwork.dispatcher().cancelAll();artwork.connectionPool().evictAll();if(cancelDialog!=null)cancelDialog.dismiss();if(deleteDialog!=null)deleteDialog.dismiss();if(linkDialog!=null)linkDialog.dismiss();if(playbackChoice!=null)playbackChoice.dismiss();if(dialog!=null)dialog.dismiss();for(Dialog p:new ArrayList<>(providers))p.dismiss();}
 }
