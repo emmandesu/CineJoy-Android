@@ -5,10 +5,17 @@ import android.content.ContentResolver;
 import android.content.Context;
 import android.content.SharedPreferences;
 import android.database.Cursor;
+import android.graphics.Bitmap;
+import android.graphics.BitmapFactory;
 import android.media.MediaMetadataRetriever;
 import android.net.Uri;
 import android.os.ParcelFileDescriptor;
 import android.provider.OpenableColumns;
+import android.util.AtomicFile;
+import android.util.LruCache;
+import android.webkit.MimeTypeMap;
+import java.io.File;
+import java.io.FileOutputStream;
 import java.io.IOException;
 import java.util.ArrayList;
 import java.util.Collections;
@@ -19,6 +26,8 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
+import org.json.JSONException;
+import org.json.JSONObject;
 
 /** Reads CineJoy's DownloadManager records and files explicitly selected in Android's picker. */
 final class DownloadLibrary {
@@ -28,11 +37,16 @@ final class DownloadLibrary {
     private final DownloadManager manager;
     private final SharedPreferences preferences;
     private final Map<Uri, Metadata> metadata = new HashMap<>();
+    private final LruCache<Long, Bitmap> covers = new LruCache<Long, Bitmap>(4 * 1024 * 1024) {
+        @Override protected int sizeOf(Long id, Bitmap image) { return image.getByteCount(); }
+    };
+    private final File artwork;
 
     DownloadLibrary(Context context, DownloadManager manager) {
         this.context = context;
         this.manager = manager;
         preferences = context.getSharedPreferences("downloads", Context.MODE_PRIVATE);
+        artwork = new File(context.getFilesDir(), "download-covers");
     }
 
     static final class Entry {
@@ -45,18 +59,22 @@ final class DownloadLibrary {
         final long bytes;
         final long size;
         final long durationMs;
+        final DownloadMetadata movie;
+        final Bitmap cover;
 
         Entry(long id, Uri uri, String title, String mime, int status, int reason,
-              long bytes, long size, long durationMs) {
+              long bytes, long size, long durationMs, DownloadMetadata movie, Bitmap cover) {
             this.id = id;
             this.uri = uri;
-            this.title = title;
+            this.title = movie == null ? title : movie.title;
             this.mime = mime;
             this.status = status;
             this.reason = reason;
             this.bytes = bytes;
             this.size = size;
-            this.durationMs = durationMs;
+            this.durationMs = movie != null && movie.durationMs > 0 ? movie.durationMs : durationMs;
+            this.movie = movie;
+            this.cover = cover;
         }
 
         boolean complete() { return status == DownloadManager.STATUS_SUCCESSFUL; }
@@ -69,6 +87,7 @@ final class DownloadLibrary {
             return id == entry.id && status == entry.status && reason == entry.reason
                     && bytes == entry.bytes && size == entry.size && durationMs == entry.durationMs
                     && title.equals(entry.title) && Objects.equals(mime, entry.mime)
+                    && (cover == null) == (entry.cover == null)
                     && Objects.equals(uri, entry.uri);
         }
 
@@ -81,10 +100,12 @@ final class DownloadLibrary {
         final long size;
         final long durationMs;
         final long modified;
-        Metadata(long size, long durationMs, long modified) {
+        final String mime;
+        Metadata(long size, long durationMs, long modified, String mime) {
             this.size = size;
             this.durationMs = durationMs;
             this.modified = modified;
+            this.mime = mime;
         }
     }
 
@@ -104,15 +125,17 @@ final class DownloadLibrary {
                     int reason = (int) number(cursor, DownloadManager.COLUMN_REASON);
                     String title = text(cursor, DownloadManager.COLUMN_TITLE, "Downloaded file");
                     String mime = text(cursor, DownloadManager.COLUMN_MEDIA_TYPE, null);
+                    DownloadMetadata movie = movie(id);
+                    Bitmap cover = movie == null ? null : cover(id);
                     if (status == DownloadManager.STATUS_SUCCESSFUL) {
                         Uri uri = manager.getUriForDownloadedFile(id);
                         if (uri == null) continue;
                         long modified = number(cursor, DownloadManager.COLUMN_LAST_MODIFIED_TIMESTAMP);
-                        Metadata info = fileMetadata(uri, title, mime, size >= 0 ? size : bytes, modified);
-                        if (info != null) entries.add(new Entry(id, uri, title, mime, status, reason,
-                                bytes, info.size, info.durationMs));
+                        Metadata info = fileMetadata(uri, title, mime, size >= 0 ? size : bytes, modified, movie);
+                        if (info != null) entries.add(new Entry(id, uri, title, info.mime, status, reason,
+                                bytes, info.size, info.durationMs, movie, cover));
                     } else {
-                        entries.add(new Entry(id, null, title, mime, status, reason, bytes, size, -1));
+                        entries.add(new Entry(id, null, title, mime, status, reason, bytes, size, -1, movie, cover));
                     }
                 }
             }
@@ -144,9 +167,9 @@ final class DownloadLibrary {
                 }
             }
             String mime = resolver.getType(uri);
-            Metadata info = fileMetadata(uri, title, mime, size, 0);
+            Metadata info = fileMetadata(uri, title, mime, size, 0, null);
             return info == null ? null : new Entry(0, uri, title, mime, DownloadManager.STATUS_SUCCESSFUL,
-                    0, info.size, info.size, info.durationMs);
+                    0, info.size, info.size, info.durationMs, null, null);
         } catch (RuntimeException e) {
             return null;
         }
@@ -162,9 +185,50 @@ final class DownloadLibrary {
         Set<String> hidden = new HashSet<>(preferences.getStringSet(HIDDEN_FAILURES, Collections.emptySet()));
         hidden.add(Long.toString(id));
         preferences.edit().putStringSet(HIDDEN_FAILURES, hidden).apply();
+        removeMovie(id);
     }
 
-    private Metadata fileMetadata(Uri uri, String title, String mime, long size, long modified) {
+    void rememberMovie(long id, DownloadMetadata movie) {
+        preferences.edit().putString("movie-" + id, movie.json()).apply();
+    }
+
+    private DownloadMetadata movie(long id) {
+        String data = preferences.getString("movie-" + id, "");
+        if (data.isEmpty()) return null;
+        try { return DownloadMetadata.read(new JSONObject(data)); }
+        catch (JSONException invalid) { return null; }
+    }
+
+    private Bitmap cover(long id) {
+        Bitmap cached = covers.get(id);
+        if (cached != null) return cached;
+        File file = new File(artwork, id + ".webp");
+        if (!file.isFile()) return null;
+        Bitmap image = BitmapFactory.decodeFile(file.getPath());
+        if (image != null) covers.put(id, image);
+        return image;
+    }
+
+    synchronized void saveCover(long id, Bitmap image) throws IOException {
+        if (movie(id) == null || (!artwork.isDirectory() && !artwork.mkdirs())) return;
+        AtomicFile target = new AtomicFile(new File(artwork, id + ".webp"));
+        FileOutputStream output = target.startWrite();
+        try {
+            if (!image.compress(Bitmap.CompressFormat.WEBP, 88, output)) throw new IOException("Could not encode cover");
+            target.finishWrite(output);
+        } catch (IOException | RuntimeException failure) {
+            target.failWrite(output);
+            throw failure;
+        }
+    }
+
+    synchronized void removeMovie(long id) {
+        preferences.edit().remove("movie-" + id).apply();
+        covers.remove(id);
+        new AtomicFile(new File(artwork, id + ".webp")).delete();
+    }
+
+    private Metadata fileMetadata(Uri uri, String title, String mime, long size, long modified, DownloadMetadata movie) {
         if (!ContentResolver.SCHEME_CONTENT.equals(uri.getScheme())) return null;
         // Check file visibility even for cached metadata. A moved or deleted file should disappear.
         try (ParcelFileDescriptor file = context.getContentResolver().openFileDescriptor(uri, "r")) {
@@ -174,19 +238,27 @@ final class DownloadLibrary {
             Metadata known = metadata.get(uri);
             if (known != null && known.size == size && known.modified == modified) return known;
             long duration = -1;
-            if (isMedia(title, mime)) {
+            boolean knownMedia = isMedia(title, mime);
+            if (knownMedia || movie != null && (mime == null || "application/octet-stream".equals(mime))) {
+                if (knownMedia && !isMedia("", mime)) {
+                    String extension = MimeTypeMap.getFileExtensionFromUrl(Uri.encode(title));
+                    String inferred = MimeTypeMap.getSingleton().getMimeTypeFromExtension(extension.toLowerCase(Locale.ROOT));
+                    mime = inferred == null ? "video/*" : inferred;
+                }
                 MediaMetadataRetriever retriever = new MediaMetadataRetriever();
                 try {
                     retriever.setDataSource(file.getFileDescriptor());
                     String value = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION);
                     if (value != null) duration = Long.parseLong(value);
+                    String detected = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_MIMETYPE);
+                    if (isMedia("", detected)) mime = detected;
                 } catch (RuntimeException unsupported) {
                     // Another player may still be able to open a file without metadata.
                 } finally {
                     try { retriever.release(); } catch (IOException | RuntimeException ignored) { }
                 }
             }
-            Metadata info = new Metadata(size, duration, modified);
+            Metadata info = new Metadata(size, duration, modified, mime);
             metadata.put(uri, info);
             return info;
         } catch (IOException | RuntimeException unavailable) {

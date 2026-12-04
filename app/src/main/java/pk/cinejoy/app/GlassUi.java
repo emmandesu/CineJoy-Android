@@ -47,6 +47,46 @@ final class GlassUi {
         TextView t=label(c,title,15,color,true);LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(-2,-2);lp.leftMargin=dp(c,10);b.addView(t,lp);
         b.setContentDescription(title);b.setOnClickListener(v->action.run());return b;
     }
+    static View pillAction(Context c,String glyph,String title,boolean primary,Runnable action){
+        View button=action(c,glyph,title,primary,action);
+        tappable(button,28,primary);
+        return button;
+    }
+    static Dialog fullPage(Activity activity, View content){
+        Dialog dialog=new Dialog(activity,R.style.Theme_CineJoy_GlassDialog);
+        dialog.requestWindowFeature(Window.FEATURE_NO_TITLE);
+        dialog.setContentView(content);
+        dialog.setOnShowListener(ignored->{
+            Window window=dialog.getWindow();
+            window.setBackgroundDrawable(backdrop());
+            window.clearFlags(WindowManager.LayoutParams.FLAG_DIM_BEHIND);
+            window.setLayout(-1,-1);
+        });
+        return dialog;
+    }
+    static LinearLayout pageHeader(Context c,String title,String icon,Runnable close){
+        LinearLayout header=column(c);
+        header.setPadding(dp(c,20),dp(c,14),dp(c,20),dp(c,16));
+        LinearLayout brand=row(c);
+        brand.addView(iconButton(c,"back","Back to CineJoy",close),new LinearLayout.LayoutParams(dp(c,44),dp(c,44)));
+        ImageView logo=new ImageView(c);
+        logo.setImageResource(R.drawable.winking_logo);
+        logo.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+        LinearLayout.LayoutParams mark=new LinearLayout.LayoutParams(dp(c,33),dp(c,36));
+        mark.leftMargin=dp(c,10);
+        brand.addView(logo,mark);
+        header.addView(brand);
+        gap(header,14);
+        LinearLayout titleRow=row(c);
+        titleRow.addView(icon(c,icon,WHITE),new LinearLayout.LayoutParams(dp(c,27),dp(c,27)));
+        LinearLayout.LayoutParams words=new LinearLayout.LayoutParams(-2,-2);
+        words.leftMargin=dp(c,11);
+        TextView heading=label(c,title,28,WHITE,true);
+        if(Build.VERSION.SDK_INT>=28)heading.setAccessibilityHeading(true);
+        titleRow.addView(heading,words);
+        header.addView(titleRow);
+        return header;
+    }
     static View actionTile(Context c,String glyph,String title,int colour,Runnable action){
         LinearLayout b=column(c);b.setGravity(Gravity.CENTER);b.setPadding(dp(c,12),dp(c,14),dp(c,12),dp(c,14));b.setMinimumHeight(dp(c,76));tappable(b,22,false);
         LinearLayout.LayoutParams iconSize=new LinearLayout.LayoutParams(dp(c,20),dp(c,20));iconSize.gravity=Gravity.CENTER_HORIZONTAL;b.addView(icon(c,glyph,colour),iconSize);gap(b,8);

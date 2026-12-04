@@ -10,11 +10,12 @@ import org.json.JSONObject;
 /** Installed before navigation; never exposes a Java object to untrusted frames. */
 final class SiteBridge {
     interface Listener {
-        void download(String url,String name);
-        void downloadIntent(boolean active);
+        void download(String url,String name,DownloadMetadata movie);
+        void downloadIntent(boolean active,DownloadMetadata movie);
         void externalLink(String url);
         void popupAttempt(String url);
         void tools();
+        void downloads();
     }
     private final WebView web;
     private final String script;
@@ -32,11 +33,12 @@ final class SiteBridge {
                 JSONObject json=new JSONObject(data);String type=json.optString("type");
                 switch(type){
                     case "ready":status="Connected · "+(early()?"document start":"page fallback");break;
-                    case "download":listener.download(json.optString("url"),json.optString("name"));break;
-                    case "download-intent":listener.downloadIntent(json.optBoolean("active",true));break;
+                    case "download":listener.download(json.optString("url"),json.optString("name"),DownloadMetadata.fromPage(json.optJSONObject("movie"),view.getUrl()));break;
+                    case "download-intent":listener.downloadIntent(json.optBoolean("active",true),DownloadMetadata.fromPage(json.optJSONObject("movie"),view.getUrl()));break;
                     case "external-link":listener.externalLink(json.optString("url"));break;
                     case "popup-attempt":listener.popupAttempt(json.optString("url"));break;
                     case "tools":listener.tools();break;
+                    case "downloads":listener.downloads();break;
                 }
             }catch(Exception ignored){status="Ignored invalid website message";}
         });

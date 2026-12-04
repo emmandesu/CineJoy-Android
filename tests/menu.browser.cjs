@@ -15,7 +15,16 @@ const {chromium}=require('playwright'),fs=require('node:fs'),path=require('node:
   assert.equal(style.bg,'rgba(0, 0, 0, 0)');assert.equal(style.selected,null);assert.equal(style.order,'Settings');assert.ok(style.size.bottom<=style.menu.bottom);assert.ok(style.size.height>=44);
   await entry.click();assert.equal(await page.evaluate(()=>appToolsMessages.filter(m=>m.type==='tools').length),1);
   await page.evaluate(()=>window.dispatchEvent(new Event('cinejoy-tools-closed')));assert.equal(await entry.evaluate(e=>e===document.activeElement),true);
-  await toggle.click();await toggle.click();await menu.waitFor({state:'visible'});await entry.waitFor({state:'visible'});assert.equal(await entry.count(),1);
+  const downloads=menu.locator('[data-emflo-menu-downloads]');
+  await downloads.waitFor({state:'visible'});
+  assert.equal(await downloads.evaluate(e=>e.previousElementSibling.textContent.trim()),'App tools');
+  assert.equal(await downloads.evaluate(e=>e.nextElementSibling.textContent.trim()),'Watch History');
+  await downloads.click();
+  assert.equal(await page.evaluate(()=>appToolsMessages.filter(m=>m.type==='downloads').length),1);
+  assert.equal(await page.evaluate(()=>appToolsMessages.filter(m=>m.type==='download-intent').length),0);
+  await page.evaluate(()=>window.dispatchEvent(new Event('cinejoy-downloads-closed')));
+  assert.equal(await downloads.evaluate(e=>e===document.activeElement),true);
+  await toggle.click();await toggle.click();await menu.waitFor({state:'visible'});await entry.waitFor({state:'visible'});assert.equal(await entry.count(),1);assert.equal(await downloads.count(),1);
   console.log('PASS: real bundled CineJoy menu, neutral entry styling, bounds, native action, focus return and portal recreation');
  }finally{await browser.close();}
 })().catch(e=>{console.error(e);process.exit(1)});

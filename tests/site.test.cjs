@@ -3,11 +3,12 @@ const assert=require('node:assert/strict');
 const fs=require('node:fs');
 const {JSDOM}=require('jsdom');
 const script=fs.readFileSync(__dirname+'/../app/src/main/assets/android-site.js','utf8');
-function fixture(url='https://cinejoy.pk/watch/movie/1465063',bridge=true){
+function fixture(url='https://cinejoy.pk/watch/movie/1465063',bridge=true,fetch){
  const dom=new JSDOM('<!doctype html><html><head></head><body><div class="player-root"><video src="https://media.example/test.mp4"></video><div id="subtitles">Subtitles</div><div id="controls"><button aria-label="Picture in Picture"><svg><path></path></svg></button><button aria-label="Pause"></button></div></div><footer></footer></body></html>',{url,runScripts:'outside-only'});
  const w=dom.window,listeners={},messages=[],opened=[];const original=w.addEventListener.bind(w);
  w.open=(...args)=>{opened.push(args);return {closed:false};};
  w.addEventListener=(type,fn,opts)=>{(listeners[type]??=[]).push(fn);original(type,fn,opts);};
+ if(fetch)w.fetch=fetch;
  if(bridge)w.CineJoyNative={postMessage:v=>messages.push(JSON.parse(v))};
  const v=w.document.querySelector('video');Object.defineProperties(v,{readyState:{value:4,configurable:true},videoWidth:{value:1920},videoHeight:{value:804}});v.currentTime=154;
  let paused=0,played=0,loaded=0;v.pause=()=>paused++;v.play=()=>{played++;return Promise.resolve();};v.load=()=>loaded++;
@@ -85,5 +86,41 @@ test('SPA menu replacement reinserts App tools but unrelated Settings content st
  const article=f.w.document.createElement('article');article.innerHTML='<h1>Settings</h1><button>Settings</button><p>Watch History and Shorts are available in the menu.</p>';f.w.document.body.append(article);
  const menu=f.w.document.createElement('ul');const rows='<li><a href="/settings">Settings</a></li><li><a>Watch History</a></li><li><a>Shorts</a></li>';menu.innerHTML=rows;f.w.document.body.append(menu);await new Promise(r=>setTimeout(r,0));assert.equal(article.querySelectorAll('[data-emflo-menu-tools]').length,0);assert.equal(menu.querySelectorAll('[data-emflo-menu-tools]').length,1);assert.equal(menu.children[1].tagName,'LI');
  menu.innerHTML=rows;await new Promise(r=>setTimeout(r,0));assert.equal(menu.querySelectorAll('[data-emflo-menu-tools]').length,1);
+ }finally{f.close();}
+});
+
+test('movie downloads carry the page title, runtime, full summary and portrait cover through provider handoff', async()=>{
+ const payload={id:694,title:'The Shining',runtime:144,overview:'A family stays at the Overlook Hotel during winter.',poster_path:'/shining-cover.jpg'};
+ const response={ok:true,clone:()=>({json:async()=>payload})};
+ const f=fixture('https://cinejoy.pk/movie/694-the-shining',true,async()=>response);
+ try{
+   assert.equal(await f.w.fetch('https://api.themoviedb.org/3/movie/694?append_to_response=images'),response);
+   await new Promise(resolve=>setTimeout(resolve,0));
+   const button=f.w.document.createElement('button');
+   button.setAttribute('aria-label','Download');
+   f.w.document.body.append(button);
+   f.click(button);
+   assert.equal(f.w.open('https://provider.example/start'),null);
+   const metadata={path:'/movie/694-the-shining',title:'The Shining',durationMinutes:144,
+     summary:payload.overview,poster:'/shining-cover.jpg'};
+   assert.deepEqual(f.messages.find(x=>x.type==='download-intent').movie,metadata);
+   assert.deepEqual(f.messages.find(x=>x.type==='download').movie,metadata);
+   f.w.history.pushState({},'','/movie/999');
+   f.click(button);
+   f.w.open('https://provider.example/other');
+   assert.equal(f.messages.filter(x=>x.type==='download').at(-1).movie,undefined);
+ }finally{f.close();}
+});
+
+test('movie DOM fallback reads the synopsis and runtime from the matching detail page',()=>{
+ const f=fixture('https://cinejoy.pk/movie/694-the-shining');
+ try{
+   const doc=f.w.document;
+   doc.head.innerHTML='<link rel="canonical" href="https://cinejoy.pk/movie/694">';
+   doc.title='The Shining (1980) - Watch Free | Cinejoy';
+   doc.body.insertAdjacentHTML('beforeend','<p class="leading-relaxed line-clamp-3">At the Overlook Hotel.</p><span>Runtime</span><span>2h 24m • Ends 10:59 PM</span><button aria-label="Download">Download</button>');
+   f.click(doc.querySelector('[aria-label="Download"]'));
+   assert.deepEqual(f.messages.find(x=>x.type==='download-intent').movie,{
+     path:'/movie/694-the-shining',title:'The Shining',summary:'At the Overlook Hotel.',durationMinutes:144,poster:''});
  }finally{f.close();}
 });

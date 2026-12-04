@@ -50,7 +50,6 @@ final class AppToolsPage extends LinearLayout {
         switch(selected){
             case 0:{
                 LinearLayout card=card("General","Everyday tools for your CineJoy app.");
-                row(card,"download","Downloads","View downloaded files and download progress",0);
                 row(card,"share","Share page","Send a link to the page you’re viewing",8);
                 row(card,"reload","Reload page","Refresh the current website page",2);
                 row(card,"home","Home","Return to CineJoy’s home page",3);

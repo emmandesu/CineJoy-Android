@@ -4,7 +4,8 @@ import android.Manifest;
 import android.app.*;
 import android.content.*;
 import android.content.pm.PackageManager;
-import android.graphics.Color;
+import android.graphics.Bitmap;
+import android.graphics.BitmapFactory;
 import android.net.Uri;
 import android.os.*;
 import android.webkit.*;
@@ -12,10 +13,17 @@ import android.provider.Settings;
 import android.view.Gravity;
 import android.view.View;
 import android.widget.*;
+import java.io.File;
+import java.io.IOException;
 import java.net.ProtocolException;
+import java.net.Proxy;
 import java.net.UnknownHostException;
 import java.util.*;
 import java.util.concurrent.*;
+import okhttp3.OkHttpClient;
+import okhttp3.Request;
+import okhttp3.Response;
+import okhttp3.ResponseBody;
 
 /** Android owns durable transfers and progress notifications, including after the app closes. */
 final class Downloads {
@@ -25,13 +33,16 @@ final class Downloads {
     private final Map<Long,Integer> loggedStates=new HashMap<>();
     private final DownloadManager manager;
     private final DownloadLibrary library;
+    private final OkHttpClient artwork;
+    private final Set<Long> requestedCovers = new HashSet<>();
     private final Handler handler=new Handler(Looper.getMainLooper());
     private final ExecutorService worker=Executors.newSingleThreadExecutor();
     private final ExecutorService libraryWorker=Executors.newSingleThreadExecutor();
     private Dialog dialog;
     private Dialog playbackChoice;
-    private AlertDialog linkDialog;
-    private final List<AlertDialog> providers=new ArrayList<>();
+    private Dialog linkDialog;
+    private Dialog cancelDialog;
+    private final List<Dialog> providers=new ArrayList<>();
     private Runnable permissionAction;
     private boolean closed, probing;
     private String previousUrl="";
@@ -43,9 +54,11 @@ final class Downloads {
         this.network = network;
         manager = (DownloadManager) activity.getSystemService(Context.DOWNLOAD_SERVICE);
         library = new DownloadLibrary(activity.getApplicationContext(), manager);
+        artwork = new OkHttpClient.Builder().dns(network.dns()).proxy(Proxy.NO_PROXY)
+                .followRedirects(false).followSslRedirects(false).callTimeout(10, TimeUnit.SECONDS).build();
     }
 
-    void offer(String url, String suggested, String agent, String pageUrl) {
+    void offer(String url, String suggested, String agent, String pageUrl, DownloadMetadata movie) {
         if (closed) return;
         if (!NavigationPolicy.https(url)) {
             unsupportedDownload();
@@ -68,11 +81,11 @@ final class Downloads {
                     probing = false;
                     if (closed) return;
                     if (result.code < 200 || result.code >= 300) {
-                        linkError(url, referer, DownloadProbe.serverMessage(result.code), result.code != 429);
+                        linkError(url, referer, DownloadProbe.serverMessage(result.code), result.code != 429, movie);
                     } else if (fileResponse(result.url, result.disposition, result.mime)) {
-                        confirm(result.url, suggested, agent, result.disposition, result.mime, result.size, referer);
+                        confirm(result.url, suggested, agent, result.disposition, result.mime, result.size, referer, movie);
                     } else {
-                        providerPrompt(url, referer);
+                        providerPrompt(url, referer, movie);
                     }
                 });
             } catch (Exception error) {
@@ -83,13 +96,13 @@ final class Downloads {
                     String message = error instanceof ProtocolException ? error.getMessage()
                             : error instanceof UnknownHostException ? "The provider could not be resolved using app DNS."
                             : "CineJoy couldn’t reach the download provider.";
-                    linkError(url, referer, message, true);
+                    linkError(url, referer, message, true, movie);
                 });
             }
         });
     }
 
-    void fromWebView(String url, String agent, String disposition, String mime, long bytes, String pageUrl) {
+    void fromWebView(String url, String agent, String disposition, String mime, long bytes, String pageUrl, DownloadMetadata movie) {
         if (closed) return;
         if (!NavigationPolicy.https(url) || !fileResponse(url, disposition, mime)) {
             unsupportedDownload();
@@ -97,7 +110,7 @@ final class Downloads {
         }
         // WebView has already reached the file through the app's DNS. Avoid another link probe.
         log.record("INFO", "download", "File offered by WebView · " + LogSanitizer.url(url));
-        confirm(url, "", agent, disposition, mime, bytes, DownloadProbe.origin(pageUrl));
+        confirm(url, "", agent, disposition, mime, bytes, DownloadProbe.origin(pageUrl), movie);
     }
 
     private void logResponse(int code, int hop, String url) {
@@ -110,28 +123,41 @@ final class Downloads {
     }
 
     private void confirm(String url, String suggested, String agent, String disposition, String mime,
-                         long bytes, String referer) {
-        String name = DownloadPolicy.filename(suggested == null || suggested.isEmpty()
+                         long bytes, String referer, DownloadMetadata movie) {
+        String name = movie != null ? movie.filename(url, suggested, disposition, mime)
+                : DownloadPolicy.filename(suggested == null || suggested.isEmpty()
                 ? URLUtil.guessFileName(url, disposition, mime) : suggested);
         lastIssue = "None";
-        showLinkDialog(new AlertDialog.Builder(activity).setTitle("Download file?")
-                .setMessage(name + "\n\n" + Uri.parse(url).getHost() + "\n"
-                        + (bytes >= 0 ? size(bytes) : "Size provided when the transfer starts")
-                        + "\n\nSave to Downloads/CineJoy. Android shows transfer progress in notifications.")
-                .setNegativeButton("Cancel", null)
-                .setPositiveButton("Download", (d, w) -> permission(() -> enqueue(url, name, agent, mime, referer))));
+        showPrompt("Download file?", name,
+                Uri.parse(url).getHost() + " · " + (bytes >= 0 ? size(bytes) : "Size available when the transfer starts")
+                        + "\n\nSaves to Downloads/CineJoy.",
+                "download", "Download", () -> permission(() -> enqueue(url, name, agent, mime, referer, movie)), "Cancel");
     }
 
-    private void linkError(String url, String referer, String message, boolean allowProvider) {
+    private void linkError(String url, String referer, String message, boolean allowProvider, DownloadMetadata movie) {
         lastIssue = message;
-        AlertDialog.Builder error = new AlertDialog.Builder(activity).setTitle("Download link could not be opened")
-                .setMessage(message).setNegativeButton("Close", null);
-        if (allowProvider) error.setPositiveButton("Open provider", (d, w) -> provider(url, referer));
-        showLinkDialog(error);
+        showPrompt("Download link could not be opened", null, message, "external", "Open provider",
+                allowProvider ? () -> provider(url, referer, movie) : null, "Close");
     }
 
-    private void showLinkDialog(AlertDialog.Builder builder) {
-        if (!closed && (linkDialog == null || !linkDialog.isShowing())) linkDialog = builder.show();
+    private void showPrompt(String title, String subtitle, String detail, String icon,
+                            String action, Runnable run, String secondary) {
+        if (closed || linkDialog != null && linkDialog.isShowing()) return;
+        Dialog prompt = GlassUi.sheet(activity, title, subtitle);
+        LinearLayout content = GlassUi.content(prompt);
+        content.addView(GlassUi.label(activity, detail, 14, GlassUi.MUTED, false));
+        GlassUi.gap(content, 18);
+        if (run != null) {
+            content.addView(GlassUi.pillAction(activity, icon, action, true, () -> {
+                prompt.dismiss();
+                run.run();
+            }), new LinearLayout.LayoutParams(-1, -2));
+            GlassUi.gap(content, 8);
+        }
+        content.addView(GlassUi.pillAction(activity, "close", secondary, run == null, prompt::dismiss),
+                new LinearLayout.LayoutParams(-1, -2));
+        linkDialog = prompt;
+        prompt.show();
     }
 
     private void unsupportedDownload() {
@@ -141,7 +167,8 @@ final class Downloads {
         if(Build.VERSION.SDK_INT<=28&&activity.checkSelfPermission(Manifest.permission.WRITE_EXTERNAL_STORAGE)!=PackageManager.PERMISSION_GRANTED){
             Runnable request=()->{permissionAction=action;activity.requestPermissions(new String[]{Manifest.permission.WRITE_EXTERNAL_STORAGE},71);};
             if(activity.shouldShowRequestPermissionRationale(Manifest.permission.WRITE_EXTERNAL_STORAGE))
-                new AlertDialog.Builder(activity).setTitle("Allow saving downloads").setMessage("On this Android version, storage access is needed to save the file you selected in Downloads/CineJoy.").setPositiveButton("Continue",(d,w)->request.run()).setNegativeButton("Not now",null).show();
+                showPrompt("Allow saving downloads", null, "Allow storage access to save this file in Downloads/CineJoy.",
+                        "download", "Continue", request, "Not now");
             else request.run();
         }else action.run();
     }
@@ -149,8 +176,11 @@ final class Downloads {
         if(code!=71)return;Runnable action=permissionAction;permissionAction=null;
         if(result.length>0&&result[0]==PackageManager.PERMISSION_GRANTED&&action!=null){action.run();return;}
         if(result.length==0)return;
-        new AlertDialog.Builder(activity).setTitle("Storage access is off").setMessage("The download was not started. Allow storage access in CineJoy’s app permissions, then choose the download again.")
-            .setPositiveButton("App permissions",(d,w)->{try{activity.startActivity(new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS,Uri.parse("package:"+activity.getPackageName())));}catch(ActivityNotFoundException ignored){}}).setNegativeButton("Not now",null).show();
+        showPrompt("Storage access is off", null, "Allow storage access in CineJoy’s app permissions, then select the download again.",
+                "sliders", "App permissions", () -> {
+                    try { activity.startActivity(new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:" + activity.getPackageName()))); }
+                    catch (ActivityNotFoundException ignored) { }
+                }, "Not now");
     }
     private void browseFile(){
         // Android's picker grants access to the selected document, not the whole storage.
@@ -178,32 +208,84 @@ final class Downloads {
             });
         });
     }
-    private void enqueue(String url, String name, String agent, String mime, String referer) {
+    private void enqueue(String url, String name, String agent, String mime, String referer, DownloadMetadata movie) {
         try{
             DownloadManager.Request r=new DownloadManager.Request(Uri.parse(url));
             r.setTitle(name).setDescription("CineJoy · "+Uri.parse(url).getHost()).setNotificationVisibility(DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED);
-            // Distinct destinations avoid overwriting an earlier download of the same title.
-            r.setDestinationInExternalPublicDir(Environment.DIRECTORY_DOWNLOADS,"CineJoy/"+System.currentTimeMillis()+"-"+name);
+            String folder = "CineJoy/";
+            // Keep the catalog title as the basename. Disambiguate repeated downloads.
+            r.setDestinationInExternalPublicDir(Environment.DIRECTORY_DOWNLOADS,
+                    folder + (movie != null && !destinationTaken(folder + name) ? "" : System.currentTimeMillis() + "-") + name);
             if(mime!=null)r.setMimeType(mime.split(";")[0]);
             if(agent!=null)r.addRequestHeader("User-Agent",agent);
             r.addRequestHeader("Referer",referer);
             // Never copy login cookies or authorization headers to a third-party redirect chain.
-            long id=manager.enqueue(r);log.record("INFO","download","Download Manager transfer enqueued · id "+id);
-            Toast.makeText(activity,"Download started. See notifications or App tools → Downloads.",Toast.LENGTH_LONG).show();
-        }catch(Exception e){lastIssue="Download enqueue: "+e.getClass().getSimpleName();log.record("ERROR","download",lastIssue);new AlertDialog.Builder(activity).setTitle("Download could not start").setMessage("Check available storage and that Android Download Manager is enabled.").setPositiveButton("Close",null).show();}
+            long id = manager.enqueue(r);
+            if (movie != null) {
+                library.rememberMovie(id, movie);
+                fetchCover(id, movie);
+            }
+            log.record("INFO","download","Download Manager transfer enqueued · id "+id);
+            Toast.makeText(activity,"Download started. See notifications or the gear menu → Downloads.",Toast.LENGTH_LONG).show();
+        } catch (RuntimeException e) {
+            lastIssue = "Download enqueue: " + e.getClass().getSimpleName();
+            log.record("ERROR", "download", lastIssue);
+            showPrompt("Download could not start", null, "Check your available storage and Android Download Manager.",
+                    "", "", null, "Close");
+        }
     }
-    private void providerPrompt(String url, String referer) {
-        showLinkDialog(new AlertDialog.Builder(activity).setTitle("Open download provider")
-                .setMessage("Open the provider page and choose its download button.")
-                .setPositiveButton("Open provider", (d, w) -> provider(url, referer))
-                .setNegativeButton("Cancel", null));
+
+    private boolean destinationTaken(String name) {
+        File target = new File(Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS), name);
+        if (target.exists()) return true;
+        String uri = Uri.fromFile(target).toString();
+        try (android.database.Cursor records = manager.query(new DownloadManager.Query())) {
+            if (records == null) return false;
+            int localUri = records.getColumnIndex(DownloadManager.COLUMN_LOCAL_URI);
+            while (localUri >= 0 && records.moveToNext()) {
+                if (uri.equals(records.getString(localUri))) return true;
+            }
+            return false;
+        }
+    }
+
+    private void fetchCover(long id, DownloadMetadata movie) {
+        if (movie.poster.isEmpty() || !requestedCovers.add(id)) return;
+        worker.execute(() -> {
+            Request request = new Request.Builder().url("https://image.tmdb.org/t/p/w342" + movie.poster).build();
+            try (Response response = artwork.newCall(request).execute()) {
+                ResponseBody body = response.body();
+                int limit = 512 * 1024;
+                if (!response.isSuccessful() || body == null || body.contentLength() > limit
+                        || body.contentType() == null || !"image".equals(body.contentType().type())
+                        || body.source().request(limit + 1L)) return;
+                byte[] data = body.source().readByteArray();
+                BitmapFactory.Options options = new BitmapFactory.Options();
+                options.inJustDecodeBounds = true;
+                BitmapFactory.decodeByteArray(data, 0, data.length, options);
+                if (options.outWidth < 1 || options.outHeight < 1
+                        || options.outWidth > 8192 || options.outHeight > 8192) return;
+                options.inSampleSize = 1;
+                while (Math.max(options.outWidth, options.outHeight) / options.inSampleSize > 420) options.inSampleSize *= 2;
+                options.inJustDecodeBounds = false;
+                Bitmap cover = BitmapFactory.decodeByteArray(data, 0, data.length, options);
+                if (cover != null) library.saveCover(id, cover);
+            } catch (IOException | RuntimeException error) {
+                log.record("WARN", "download-cover", "Poster unavailable · " + error.getClass().getSimpleName());
+            }
+        });
+    }
+    private void providerPrompt(String url, String referer, DownloadMetadata movie) {
+        showPrompt("Open download provider", movie == null ? null : movie.title,
+                "Choose the download button on the provider’s page.", "external", "Open provider",
+                () -> provider(url, referer, movie), "Cancel");
     }
 
     @SuppressWarnings("SetJavaScriptEnabled")
-    private void provider(String url, String referer) {
+    private void provider(String url, String referer, DownloadMetadata movie) {
         if (closed || !NavigationPolicy.https(url)) return;
         WebView web = new WebView(activity);
-        web.setBackgroundColor(Color.BLACK);
+        web.setBackgroundColor(GlassUi.PAGE);
         WebSettings settings = web.getSettings();
         settings.setJavaScriptEnabled(true);
         settings.setDomStorageEnabled(true);
@@ -213,46 +295,112 @@ final class Downloads {
         settings.setSafeBrowsingEnabled(true);
 
         LinearLayout content = GlassUi.column(activity);
-        TextView status = GlassUi.label(activity, network.status(), 13, GlassUi.WHITE, false);
-        int pad = GlassUi.dp(activity, 14);
-        status.setPadding(pad, pad, pad, pad);
-        content.addView(status, new LinearLayout.LayoutParams(-1, -2));
-        content.addView(web, new LinearLayout.LayoutParams(-1, 0, 1));
+        content.setBackground(GlassUi.backdrop());
+        Dialog page = GlassUi.fullPage(activity, content);
+        content.addView(GlassUi.pageHeader(activity, "Download provider", "external", page::dismiss));
+
+        LinearLayout toolbar = GlassUi.row(activity);
+        int pad = GlassUi.dp(activity, 20);
+        toolbar.setPadding(pad, 0, pad, GlassUi.dp(activity, 14));
+        LinearLayout addressInfo = GlassUi.column(activity);
+        TextView host = GlassUi.label(activity, Uri.parse(url).getHost(), 14, GlassUi.WHITE, true);
+        addressInfo.addView(host);
+        GlassUi.gap(addressInfo, 5);
+        TextView dns = GlassUi.label(activity, network.status(), 12, GlassUi.MUTED, false);
+        addressInfo.addView(dns);
+        toolbar.addView(addressInfo, new LinearLayout.LayoutParams(0, -2, 1));
+        toolbar.addView(GlassUi.iconButton(activity, "external", "Open in browser", () -> {
+            String current = web.getUrl();
+            try {
+                activity.startActivity(new Intent(Intent.ACTION_VIEW,
+                        Uri.parse(NavigationPolicy.https(current) ? current : url)));
+            } catch (ActivityNotFoundException ignored) { }
+        }), new LinearLayout.LayoutParams(GlassUi.dp(activity, 44), GlassUi.dp(activity, 44)));
+        content.addView(toolbar);
+
+        FrameLayout body = new FrameLayout(activity);
+        content.addView(body, new LinearLayout.LayoutParams(-1, 0, 1));
+        body.addView(web, new FrameLayout.LayoutParams(-1, -1));
+        FrameLayout scrim = new FrameLayout(activity);
+        scrim.setBackground(GlassUi.backdrop());
+        scrim.setClickable(true);
+        body.addView(scrim, new FrameLayout.LayoutParams(-1, -1));
+        LinearLayout loading = GlassUi.column(activity);
+        loading.setGravity(Gravity.CENTER_HORIZONTAL);
+        loading.setPadding(pad, pad, pad, pad);
+        loading.setBackground(GlassUi.surface(activity, 24, false));
+        FrameLayout.LayoutParams center = new FrameLayout.LayoutParams(-1, -2, Gravity.CENTER);
+        center.setMargins(pad, 0, pad, 0);
+        scrim.addView(loading, center);
+        WinkingLogoView logo = new WinkingLogoView(activity);
+        logo.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+        loading.addView(logo, new LinearLayout.LayoutParams(GlassUi.dp(activity, 90), GlassUi.dp(activity, 95)));
+        GlassUi.gap(loading, 13);
+        TextView status = GlassUi.label(activity, "Opening provider…", 16, GlassUi.WHITE, true);
+        status.setGravity(Gravity.CENTER);
+        status.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
+        loading.addView(status);
+        GlassUi.gap(loading, 14);
+        View retry = GlassUi.pillAction(activity, "reload", "Try again", true,
+                () -> {
+                    page.dismiss();
+                    provider(url, referer, movie);
+                });
+        loading.addView(retry, new LinearLayout.LayoutParams(-1, -2));
+        retry.setVisibility(View.GONE);
+
+        java.util.function.Consumer<String> failure = message -> {
+            lastIssue = message;
+            status.setText(message);
+            logo.setVisibility(View.GONE);
+            retry.setVisibility(View.VISIBLE);
+            scrim.setVisibility(View.VISIBLE);
+        };
+        Runnable slow = () -> failure.accept("The provider is taking longer than expected.");
         web.setWebViewClient(new WebViewClient() {
+            private boolean failed;
+
             @Override public boolean shouldOverrideUrlLoading(WebView view, WebResourceRequest request) {
                 return !NavigationPolicy.https(request.getUrl().toString());
             }
 
-            @Override public void onPageStarted(WebView view, String address, android.graphics.Bitmap icon) {
-                status.setText(network.status());
+            @Override public void onPageStarted(WebView view, String address, Bitmap icon) {
+                failed = false;
+                dns.setText(network.status());
+                host.setText(Uri.parse(address).getHost());
+                status.setText("Opening provider…");
+                retry.setVisibility(View.GONE);
+                logo.setVisibility(View.VISIBLE);
+                scrim.setVisibility(View.VISIBLE);
+                handler.removeCallbacks(slow);
+                handler.postDelayed(slow, 20000);
+            }
+
+            @Override public void onPageCommitVisible(WebView view, String address) {
+                if (!failed) {
+                    handler.removeCallbacks(slow);
+                    scrim.setVisibility(View.GONE);
+                }
             }
 
             @Override public void onReceivedHttpError(WebView view, WebResourceRequest request, WebResourceResponse response) {
                 if (!request.isForMainFrame()) return;
+                failed = true;
+                handler.removeCallbacks(slow);
                 int code = response.getStatusCode();
-                lastIssue = DownloadProbe.serverMessage(code);
-                status.setText(lastIssue);
+                failure.accept(DownloadProbe.serverMessage(code));
                 log.record("WARN", "download-provider", "HTTP " + code + " · "
                         + LogSanitizer.url(request.getUrl().toString()));
             }
 
             @Override public void onReceivedError(WebView view, WebResourceRequest request, WebResourceError error) {
                 if (!request.isForMainFrame()) return;
-                lastIssue = "The provider page could not load.";
-                status.setText(lastIssue + " " + network.status());
+                failed = true;
+                handler.removeCallbacks(slow);
+                failure.accept("The provider page could not load.");
                 log.record("WARN", "download-provider", "WebView error " + error.getErrorCode());
             }
         });
-        AlertDialog page = new AlertDialog.Builder(activity)
-                .setTitle("Download provider · " + Uri.parse(url).getHost()).setView(content)
-                .setNegativeButton("Close", null)
-                .setNeutralButton("Browser", (d, w) -> {
-                    String current = web.getUrl();
-                    try {
-                        activity.startActivity(new Intent(Intent.ACTION_VIEW,
-                                Uri.parse(NavigationPolicy.https(current) ? current : url)));
-                    } catch (ActivityNotFoundException ignored) { }
-                }).create();
         web.setDownloadListener((address, agent, disposition, mime, bytes) -> {
             if (closed || !page.isShowing()) return;
             String current = web.getUrl();
@@ -261,48 +409,64 @@ final class Downloads {
                 return;
             }
             page.dismiss();
-            fromWebView(address, agent, disposition, mime, bytes, current == null ? url : current);
+            fromWebView(address, agent, disposition, mime, bytes, current == null ? url : current, movie);
         });
         providers.add(page);
         page.setOnDismissListener(d -> {
             providers.remove(page);
+            handler.removeCallbacks(slow);
             web.stopLoading();
             web.destroy();
         });
         page.show();
-        page.getWindow().setLayout(-1, -1);
-
-        // The proxy override applies to every WebView in this process. Wait before reading the first page.
         network.apply(network.mode(), error -> {
             if (closed || !page.isShowing()) return;
-            if (error != null) {
-                status.setText(error);
-                lastIssue = error;
-                return;
+            if (error != null) failure.accept(error);
+            else {
+                dns.setText(network.status());
+                handler.postDelayed(slow, 20000);
+                web.loadUrl(url, Collections.singletonMap("Referer", referer));
             }
-            status.setText(network.status());
-            web.loadUrl(url, Collections.singletonMap("Referer", referer));
         });
     }
-    void show() {
+
+    void show() { show(null); }
+
+    void show(Runnable onClose) {
         if (closed || (dialog != null && dialog.isShowing())) return;
-        Dialog sheet = GlassUi.sheet(activity, "Downloads", "Saved files and transfers");
-        dialog = sheet;
-        LinearLayout content = GlassUi.content(sheet);
+        LinearLayout page = GlassUi.column(activity);
+        page.setBackground(GlassUi.backdrop());
+        Dialog screen = GlassUi.fullPage(activity, page);
+        dialog = screen;
+        page.addView(GlassUi.pageHeader(activity, "Downloads", "download", screen::dismiss));
+        ScrollView scroll = new ScrollView(activity);
+        scroll.setVerticalScrollBarEnabled(false);
+        scroll.setClipToPadding(false);
+        page.addView(scroll, new LinearLayout.LayoutParams(-1, 0, 1));
+        LinearLayout content = GlassUi.column(activity);
+        int pad = GlassUi.dp(activity, 20);
+        content.setPadding(pad, 0, pad, pad);
+        scroll.addView(content);
         LinearLayout list = GlassUi.column(activity);
         list.addView(GlassUi.label(activity, "Loading downloads…", 14, GlassUi.MUTED, false));
         content.addView(list);
-        GlassUi.gap(content, 14);
-        content.addView(GlassUi.action(activity, "download", "Open downloaded file", false, this::browseFile),
+        GlassUi.gap(content, 12);
+        LinearLayout files = card(content);
+        section(files, "Files on this device");
+        files.addView(GlassUi.pillAction(activity, "download", "Open downloaded file", false, this::browseFile),
                 new LinearLayout.LayoutParams(-1, -2));
-        GlassUi.gap(content, 10);
-        content.addView(GlassUi.action(activity, "external", "Open system downloads", false, () -> {
-            sheet.dismiss();
+        GlassUi.gap(files, 10);
+        files.addView(GlassUi.pillAction(activity, "external", "Open system downloads", false, () -> {
+            screen.dismiss();
             try { activity.startActivity(new Intent(DownloadManager.ACTION_VIEW_DOWNLOADS)); }
             catch (ActivityNotFoundException ignored) { }
         }), new LinearLayout.LayoutParams(-1, -2));
-        sheet.show();
-        refresh(sheet, list, null);
+        screen.setOnDismissListener(ignored -> {
+            if (dialog == screen) dialog = null;
+            if (onClose != null && !closed) onClose.run();
+        });
+        screen.show();
+        refresh(screen, list, null);
     }
 
     private void refresh(Dialog sheet, LinearLayout list, List<DownloadLibrary.Entry> previous) {
@@ -312,6 +476,9 @@ final class Downloads {
                 List<DownloadLibrary.Entry> entries = library.entries();
                 handler.post(() -> {
                     if (closed || dialog != sheet || !sheet.isShowing()) return;
+                    for (DownloadLibrary.Entry entry : entries) {
+                        if (entry.movie != null && entry.cover == null && !entry.failed()) fetchCover(entry.id, entry.movie);
+                    }
                     if (!entries.equals(previous)) render(list, entries);
                     boolean transferring = entries.stream().anyMatch(entry -> !entry.complete() && !entry.failed());
                     handler.postDelayed(() -> refresh(sheet, list, entries), transferring ? 1500 : 4000);
@@ -357,15 +524,17 @@ final class Downloads {
     }
 
     private void section(LinearLayout list, String name) {
-        list.addView(GlassUi.label(activity, name, 14, GlassUi.MUTED, true));
-        GlassUi.gap(list, 8);
+        TextView label = GlassUi.label(activity, name, 17, GlassUi.WHITE, true);
+        if (Build.VERSION.SDK_INT >= 28) label.setAccessibilityHeading(true);
+        list.addView(label);
+        GlassUi.gap(list, 11);
     }
 
     private LinearLayout card(LinearLayout list) {
         LinearLayout card = GlassUi.column(activity);
         card.setPadding(GlassUi.dp(activity, 16), GlassUi.dp(activity, 14),
                 GlassUi.dp(activity, 16), GlassUi.dp(activity, 14));
-        card.setBackground(GlassUi.surface(activity, 20, false));
+        card.setBackground(GlassUi.surface(activity, 23, false));
         LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(-1, -2);
         params.bottomMargin = GlassUi.dp(activity, 10);
         list.addView(card, params);
@@ -373,24 +542,56 @@ final class Downloads {
     }
 
     private String fileDetails(DownloadLibrary.Entry entry) {
-        return size(entry.size) + (entry.playable() ? " · " + DownloadLibrary.duration(entry.durationMs) : "");
+        return size(entry.size) + (entry.playable() || entry.durationMs >= 0
+                ? " · " + runtime(entry) : "");
+    }
+
+    private String runtime(DownloadLibrary.Entry entry) {
+        if (entry.movie == null || entry.movie.durationMs <= 0) return DownloadLibrary.duration(entry.durationMs);
+        long minutes = entry.movie.durationMs / 60000;
+        return (minutes >= 60 ? minutes / 60 + "h " : "") + minutes % 60 + "m";
+    }
+
+    private LinearLayout mediaHeader(DownloadLibrary.Entry entry, String detail, int lines) {
+        LinearLayout row = GlassUi.row(activity);
+        if (entry.cover != null) {
+            ImageView cover = new ImageView(activity);
+            cover.setImageBitmap(entry.cover);
+            cover.setScaleType(ImageView.ScaleType.CENTER_CROP);
+            cover.setBackground(GlassUi.surface(activity, 9, false));
+            cover.setClipToOutline(true);
+            cover.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+            LinearLayout.LayoutParams poster = new LinearLayout.LayoutParams(GlassUi.dp(activity, 66), GlassUi.dp(activity, 99));
+            poster.rightMargin = GlassUi.dp(activity, 13);
+            row.addView(cover, poster);
+        }
+        LinearLayout words = GlassUi.column(activity);
+        words.addView(GlassUi.label(activity, entry.title, 16, GlassUi.WHITE, true));
+        GlassUi.gap(words, 5);
+        words.addView(GlassUi.label(activity, detail, 13, GlassUi.MUTED, false));
+        if (entry.movie != null && !entry.movie.summary.isEmpty()) {
+            GlassUi.gap(words, 8);
+            TextView synopsis = GlassUi.label(activity, entry.movie.summary, 13, GlassUi.MUTED, false);
+            synopsis.setLineSpacing(GlassUi.dp(activity, 3), 1);
+            if (lines > 0) {
+                synopsis.setMaxLines(lines);
+                synopsis.setEllipsize(android.text.TextUtils.TruncateAt.END);
+            }
+            words.addView(synopsis);
+        }
+        row.addView(words, new LinearLayout.LayoutParams(0, -2, 1));
+        return row;
     }
 
     private void savedRow(LinearLayout list, DownloadLibrary.Entry entry) {
         LinearLayout card = card(list);
-        LinearLayout row = GlassUi.row(activity);
-        row.setGravity(Gravity.CENTER_VERTICAL);
-        LinearLayout words = GlassUi.column(activity);
-        words.addView(GlassUi.label(activity, entry.title, 16, GlassUi.WHITE, true));
-        GlassUi.gap(words, 5);
         String details = fileDetails(entry);
-        words.addView(GlassUi.label(activity, details, 13, GlassUi.MUTED, false));
-        row.addView(words, new LinearLayout.LayoutParams(0, -2, 1));
+        LinearLayout row = mediaHeader(entry, details, 3);
         row.addView(GlassUi.icon(activity, "chevron", GlassUi.MUTED),
                 new LinearLayout.LayoutParams(GlassUi.dp(activity, 18), GlassUi.dp(activity, 18)));
         card.addView(row, new LinearLayout.LayoutParams(-1, -2));
         card.setMinimumHeight(GlassUi.dp(activity, 64));
-        GlassUi.tappable(card, 20, false);
+        GlassUi.tappable(card, 23, false);
         card.setFocusable(true);
         card.setContentDescription(entry.title + ", " + details);
         card.setOnClickListener(view -> chooseFile(entry));
@@ -402,15 +603,15 @@ final class Downloads {
                     "id " + entry.id + " · status " + entry.status + " · reason " + entry.reason);
         }
         LinearLayout card = card(list);
-        card.addView(GlassUi.label(activity, entry.title, 16, GlassUi.WHITE, true));
-        GlassUi.gap(card, 6);
         String state = entry.failed() ? "Failed · " + failure(entry.reason)
                 : entry.status == DownloadManager.STATUS_PAUSED ? "Waiting for network or retry"
                 : entry.status == DownloadManager.STATUS_PENDING ? "Queued" : "Downloading";
         int percent = DownloadPolicy.percent(entry.bytes, entry.size);
         String progress = size(entry.bytes) + (entry.size > 0 ? " / " + size(entry.size) : "");
         if (percent >= 0 && !entry.failed()) progress += " · " + percent + "%";
-        card.addView(GlassUi.label(activity, state + " · " + progress, 13, GlassUi.MUTED, false));
+        String duration = entry.durationMs > 0 ? runtime(entry) + "\n" : "";
+        card.addView(mediaHeader(entry, duration + state + " · " + progress, 3),
+                new LinearLayout.LayoutParams(-1, -2));
         if (!entry.failed()) {
             ProgressBar bar = new ProgressBar(activity, null, android.R.attr.progressBarStyleHorizontal);
             bar.setIndeterminate(percent < 0);
@@ -420,31 +621,56 @@ final class Downloads {
             card.addView(bar, new LinearLayout.LayoutParams(-1, GlassUi.dp(activity, 18)));
         }
         GlassUi.gap(card, 8);
-        card.addView(GlassUi.action(activity, "close", entry.failed() ? "Remove from list" : "Cancel download",
+        card.addView(GlassUi.pillAction(activity, "close", entry.failed() ? "Remove from list" : "Cancel download",
                 false, () -> {
                     if (entry.failed()) library.hideFailure(entry.id);
-                    else new AlertDialog.Builder(activity).setTitle("Cancel this download?")
-                            .setMessage(entry.title)
-                            .setPositiveButton("Cancel download", (d, w) -> manager.remove(entry.id))
-                            .setNegativeButton("Keep downloading", null).show();
+                    else confirmCancel(entry);
                 }), new LinearLayout.LayoutParams(-1, -2));
     }
 
+    private void confirmCancel(DownloadLibrary.Entry entry) {
+        if (cancelDialog != null && cancelDialog.isShowing()) return;
+        Dialog prompt = GlassUi.sheet(activity, "Cancel this download?", entry.title);
+        cancelDialog = prompt;
+        LinearLayout content = GlassUi.content(prompt);
+        content.addView(GlassUi.pillAction(activity, "download", "Keep downloading", true, prompt::dismiss),
+                new LinearLayout.LayoutParams(-1, -2));
+        GlassUi.gap(content, 10);
+        content.addView(GlassUi.pillAction(activity, "close", "Cancel download", false, () -> {
+            prompt.dismiss();
+            try (android.database.Cursor transfer = manager.query(new DownloadManager.Query().setFilterById(entry.id))) {
+                if (transfer == null || !transfer.moveToFirst()) return;
+                int status = transfer.getInt(transfer.getColumnIndexOrThrow(DownloadManager.COLUMN_STATUS));
+                if (status != DownloadManager.STATUS_SUCCESSFUL && manager.remove(entry.id) > 0) library.removeMovie(entry.id);
+            }
+        }), new LinearLayout.LayoutParams(-1, -2));
+        prompt.show();
+    }
+
     private void chooseFile(DownloadLibrary.Entry entry) {
-        if (!entry.playable()) {
+        boolean hasDetails = entry.movie != null && (entry.cover != null || !entry.movie.summary.isEmpty());
+        if (!entry.playable() && !hasDetails) {
             DownloadedPlayerActivity.openExternal(activity, entry.uri, entry.title, entry.mime);
             return;
         }
         if (playbackChoice != null) playbackChoice.dismiss();
-        Dialog choice = GlassUi.sheet(activity, entry.title, fileDetails(entry));
+        Dialog choice = GlassUi.sheet(activity, hasDetails ? "Download details" : entry.title,
+                hasDetails ? null : fileDetails(entry));
         playbackChoice = choice;
         LinearLayout content = GlassUi.content(choice);
-        content.addView(GlassUi.action(activity, "play", "Play in CineJoy", true, () -> {
-            choice.dismiss();
-            DownloadedPlayerActivity.open(activity, entry.uri, entry.title, entry.mime);
-        }), new LinearLayout.LayoutParams(-1, -2));
-        GlassUi.gap(content, 10);
-        content.addView(GlassUi.action(activity, "external", "Play in external player", false, () -> {
+        if (hasDetails) {
+            content.addView(mediaHeader(entry, fileDetails(entry), 0));
+            GlassUi.gap(content, 16);
+        }
+        if (entry.playable()) {
+            content.addView(GlassUi.pillAction(activity, "play", "Play in CineJoy", true, () -> {
+                choice.dismiss();
+                DownloadedPlayerActivity.open(activity, entry.uri, entry.title, entry.mime);
+            }), new LinearLayout.LayoutParams(-1, -2));
+            GlassUi.gap(content, 10);
+        }
+        content.addView(GlassUi.pillAction(activity, "external", entry.playable() ? "Play in external player" : "Open file",
+                !entry.playable(), () -> {
             choice.dismiss();
             DownloadedPlayerActivity.openExternal(activity, entry.uri, entry.title, entry.mime);
         }), new LinearLayout.LayoutParams(-1, -2));
@@ -459,5 +685,5 @@ final class Downloads {
         return String.format(Locale.US, "%.2f GB", bytes / 1073741824.0);
     }
     private String failure(int reason){switch(reason){case 401:case 403:case 429:return DownloadProbe.serverMessage(reason);case DownloadManager.ERROR_INSUFFICIENT_SPACE:return "Not enough storage";case DownloadManager.ERROR_FILE_ALREADY_EXISTS:return "File already exists";case DownloadManager.ERROR_HTTP_DATA_ERROR:return "Connection interrupted";case DownloadManager.ERROR_UNHANDLED_HTTP_CODE:return "Provider rejected the link";default:return "Android error "+reason;}}
-    void close(){closed=true;handler.removeCallbacksAndMessages(null);worker.shutdownNow();libraryWorker.shutdownNow();if(linkDialog!=null)linkDialog.dismiss();if(playbackChoice!=null)playbackChoice.dismiss();if(dialog!=null)dialog.dismiss();for(AlertDialog p:new ArrayList<>(providers))p.dismiss();}
+    void close(){closed=true;handler.removeCallbacksAndMessages(null);worker.shutdownNow();libraryWorker.shutdownNow();artwork.dispatcher().cancelAll();artwork.connectionPool().evictAll();if(cancelDialog!=null)cancelDialog.dismiss();if(linkDialog!=null)linkDialog.dismiss();if(playbackChoice!=null)playbackChoice.dismiss();if(dialog!=null)dialog.dismiss();for(Dialog p:new ArrayList<>(providers))p.dismiss();}
 }
