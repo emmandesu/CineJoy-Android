@@ -1,0 +1,89 @@
+const {test}=require('node:test');
+const assert=require('node:assert/strict');
+const fs=require('node:fs');
+const {JSDOM}=require('jsdom');
+const script=fs.readFileSync(__dirname+'/../app/src/main/assets/android-site.js','utf8');
+function fixture(url='https://cinejoy.pk/watch/movie/1465063',bridge=true){
+ const dom=new JSDOM('<!doctype html><html><head></head><body><div class="player-root"><video src="https://media.example/test.mp4"></video><div id="subtitles">Subtitles</div><div id="controls"><button aria-label="Picture in Picture"><svg><path></path></svg></button><button aria-label="Pause"></button></div></div><footer></footer></body></html>',{url,runScripts:'outside-only'});
+ const w=dom.window,listeners={},messages=[],opened=[];const original=w.addEventListener.bind(w);
+ w.open=(...args)=>{opened.push(args);return {closed:false};};
+ w.addEventListener=(type,fn,opts)=>{(listeners[type]??=[]).push(fn);original(type,fn,opts);};
+ if(bridge)w.CineJoyNative={postMessage:v=>messages.push(JSON.parse(v))};
+ const v=w.document.querySelector('video');Object.defineProperties(v,{readyState:{value:4,configurable:true},videoWidth:{value:1920},videoHeight:{value:804}});v.currentTime=154;
+ let paused=0,played=0,loaded=0;v.pause=()=>paused++;v.play=()=>{played++;return Promise.resolve();};v.load=()=>loaded++;
+ w.eval(script);w.document.dispatchEvent(new w.Event("DOMContentLoaded"));
+ function click(target=w.document.querySelector('path'),trusted=true){const e={target,isTrusted:trusted,prevented:false,stopped:false,preventDefault(){this.prevented=true},stopImmediatePropagation(){this.stopped=true}};(listeners.click||[]).forEach(f=>f(e));return e;}
+ return {dom,w,v,messages,opened,listeners,click,counts:()=>({paused,played,loaded}),close:()=>{w.dispatchEvent(new w.Event('pagehide'));w.close();}};
+}
+test('PiP is hidden while normal playback and other controls remain unchanged',()=>{
+ const f=fixture();try{assert.equal(f.w.document.pictureInPictureEnabled,false);assert.equal(f.v.disablePictureInPicture,true);assert.equal(f.w.document.querySelector('[aria-label="Picture in Picture"]').hidden,true);assert.equal(f.w.document.querySelector('[aria-label="Pause"]').hidden,false);assert.equal(f.v.currentTime,154);assert.deepEqual(f.counts(),{paused:0,played:0,loaded:0});assert.equal(f.messages.some(x=>x.type==='enter'),false);}finally{f.close();}
+});
+test('new player controls also hide only PiP',async()=>{
+ const f=fixture();try{const b=f.w.document.createElement('button');b.textContent='PiP';f.v.parentElement.append(b);await new Promise(r=>setTimeout(r,0));assert.equal(b.hidden,true);assert.equal(f.w.document.querySelector('#subtitles').hidden,false);}finally{f.close();}
+});
+test('wrong origin and missing bridge are unchanged',()=>{
+ for(const [url,bridge] of [['https://evil.example/watch/movie/1',true],['https://cinejoy.pk.evil.example/watch/movie/1',true],['http://cinejoy.pk/watch/movie/1',true],['https://cinejoy.pk/watch/movie/1',false]]){
+ const f=fixture(url,bridge);try{assert.equal(f.w.document.querySelector('[aria-label="Picture in Picture"]').hidden,false);assert.equal(f.messages.length,0);}finally{f.close();}}
+});
+test('footer tools opens the native menu and keeps author credit',()=>{
+ const f=fixture();try{f.w.document.querySelector('footer button').click();assert.equal(f.messages.some(x=>x.type==='tools'),true);assert.match(f.w.document.querySelector('footer').textContent,/EMFLO/);}finally{f.close();}
+});
+test('one installation; full HTTPS download URL survives while credentials/unsafe schemes stay out of native',()=>{
+ const f=fixture();try{f.w.eval(script);assert.equal(f.listeners.click.length,1);
+ const a=f.w.document.createElement('a');a.setAttribute('download','Movie.mkv');a.href='https://files.example/movie.mkv?signature=sample&part=1';f.w.document.body.append(a);assert.equal(f.click(a).stopped,true);assert.deepEqual(f.messages.find(x=>x.type==='download'),{type:'download',url:a.href,name:'Movie.mkv'});
+ const before=f.messages.filter(x=>x.type==='download').length;for(const u of ['javascript:alert(1)','file:///sdcard/a','https://user:password@files.example/file.mp4','http://files.example/file.mp4']){a.href=u;f.click(a);}assert.equal(f.messages.filter(x=>x.type==='download').length,before);
+ }finally{f.close();}
+});
+test('download button window.open is handed to Android; unrelated window.open is unchanged',()=>{
+ const f=fixture();try{const b=f.w.document.createElement('button');b.setAttribute('aria-label','Download');f.w.document.body.append(b);f.click(b);assert.equal(f.w.open('https://files.example/film.mp4'),null);assert.equal(f.messages.find(x=>x.type==='download').url,'https://files.example/film.mp4');}finally{f.close();}
+});
+test('explicit HTTPS external anchors use native confirmation; site navigation and modal taps remain website-owned',()=>{
+ const f=fixture();try{
+ const a=f.w.document.createElement('a');a.href='https://example.com/page?token=private';a.innerHTML='<span>Visit</span>';f.w.document.body.append(a);
+ const click=f.click(a.firstChild);assert.equal(click.prevented,true);assert.equal(click.stopped,true);
+ assert.deepEqual(f.messages.find(x=>x.type==='external-link'),{type:'external-link',url:a.href});
+ a.href='https://cinejoy.pk/movie/123';assert.equal(f.click(a).prevented,false);
+ assert.equal(f.click(f.w.document.querySelector('[aria-label="Pause"]')).prevented,false);
+ const before=f.messages.length;f.click(a,false);assert.equal(f.messages.length,before);
+ assert.deepEqual(f.counts(),{paused:0,played:0,loaded:0});
+ }finally{f.close();}
+});
+test('Play tap cancels old download intent and does not misroute a following popup as a download',()=>{
+ const f=fixture();try{
+ const b=f.w.document.createElement('button');b.textContent='Download';f.w.document.body.append(b);f.click(b);
+ f.click(f.w.document.querySelector('[aria-label="Pause"]'));
+ assert.ok(f.messages.some(x=>x.type==='download-intent'&&x.active===false));
+ f.w.open('https://ads.example/pop');assert.equal(f.messages.some(x=>x.type==='download'),false);
+ assert.equal(f.opened.length,1);assert.equal(f.messages.find(x=>x.type==='popup-attempt').url,'https://ads.example/pop');
+ }finally{f.close();}
+});
+test('empty popup placeholders are observed but never converted to fake download URLs',()=>{
+ const f=fixture();try{
+ const b=f.w.document.createElement('button');b.textContent='Download';f.w.document.body.append(b);f.click(b);
+ for(const url of [undefined,'','about:blank#placeholder','blob:https://cinejoy.pk/id'])f.w.open(url);
+ assert.equal(f.messages.some(x=>x.type==='download'),false);assert.equal(f.opened.length,4);
+ }finally{f.close();}
+});
+test('unsafe external links do not enter the explicit-link bridge',()=>{
+ const f=fixture();try{
+ const a=f.w.document.createElement('a');f.w.document.body.append(a);
+ for(const url of ['intent://app/#Intent;end','http://example.com','https://user:password@example.com','https://example.com:8443/']){a.href=url;f.click(a);}
+ assert.equal(f.messages.some(x=>x.type==='external-link'),false);
+ }finally{f.close();}
+});
+
+test('App tools integrates beside Settings exactly once without selected styling',async()=>{
+ const f=fixture('https://cinejoy.pk/');try{
+ const menu=f.w.document.createElement('div');menu.innerHTML='<div><span>Guest</span></div><a class="active selected bg-white" href="/settings" aria-current="page">Settings</a><a href="/continue-watching">Watch History</a><a href="/shorts">Shorts</a>';f.w.document.body.append(menu);await new Promise(r=>setTimeout(r,0));
+ let entry=menu.querySelector('[data-emflo-menu-tools]');assert.ok(entry);assert.equal(entry.textContent,'App tools');assert.equal(entry.previousElementSibling.textContent,'Settings');assert.equal(entry.className,'');assert.equal(entry.getAttribute('aria-current'),null);assert.equal(entry.style.background,'transparent');assert.equal(entry.type,'button');
+ entry.click();assert.equal(f.messages.filter(m=>m.type==='tools').length,1);f.w.dispatchEvent(new f.w.Event('cinejoy-tools-closed'));assert.equal(f.w.document.activeElement,entry);
+ menu.append(f.w.document.createElement('span'));await new Promise(r=>setTimeout(r,0));assert.equal(menu.querySelectorAll('[data-emflo-menu-tools]').length,1);
+ }finally{f.close();}
+});
+test('SPA menu replacement reinserts App tools but unrelated Settings content stays untouched',async()=>{
+ const f=fixture('https://cinejoy.pk/');try{
+ const article=f.w.document.createElement('article');article.innerHTML='<h1>Settings</h1><button>Settings</button><p>Watch History and Shorts are available in the menu.</p>';f.w.document.body.append(article);
+ const menu=f.w.document.createElement('ul');const rows='<li><a href="/settings">Settings</a></li><li><a>Watch History</a></li><li><a>Shorts</a></li>';menu.innerHTML=rows;f.w.document.body.append(menu);await new Promise(r=>setTimeout(r,0));assert.equal(article.querySelectorAll('[data-emflo-menu-tools]').length,0);assert.equal(menu.querySelectorAll('[data-emflo-menu-tools]').length,1);assert.equal(menu.children[1].tagName,'LI');
+ menu.innerHTML=rows;await new Promise(r=>setTimeout(r,0));assert.equal(menu.querySelectorAll('[data-emflo-menu-tools]').length,1);
+ }finally{f.close();}
+});

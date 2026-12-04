@@ -1,0 +1,49 @@
+package pk.cinejoy.app;
+
+import android.webkit.WebView;
+import androidx.webkit.WebViewCompat;
+import androidx.webkit.WebViewFeature;
+import java.util.Arrays;
+import java.util.HashSet;
+import org.json.JSONObject;
+
+/** Installed before navigation; never exposes a Java object to untrusted frames. */
+final class SiteBridge {
+    interface Listener {
+        void download(String url,String name);
+        void downloadIntent(boolean active);
+        void externalLink(String url);
+        void popupAttempt(String url);
+        void tools();
+    }
+    private final WebView web;
+    private final String script;
+    private final Listener listener;
+    private boolean available;
+    String status="WebView update required";
+    SiteBridge(WebView web,String script,Listener listener){
+        this.web=web;this.script=script;this.listener=listener;
+        if(!WebViewFeature.isFeatureSupported(WebViewFeature.WEB_MESSAGE_LISTENER))return;
+        HashSet<String> origins=new HashSet<>(Arrays.asList("https://cinejoy.pk","https://www.cinejoy.pk"));
+        WebViewCompat.addWebMessageListener(web,"CineJoyNative",origins,(view,message,origin,mainFrame,reply)->{
+            if(!mainFrame||!NavigationPolicy.trusted(origin.toString())||!NavigationPolicy.trusted(view.getUrl()))return;
+            String data=message.getData();if(data==null||data.length()>12288)return;
+            try {
+                JSONObject json=new JSONObject(data);String type=json.optString("type");
+                switch(type){
+                    case "ready":status="Connected · "+(early()?"document start":"page fallback");break;
+                    case "download":listener.download(json.optString("url"),json.optString("name"));break;
+                    case "download-intent":listener.downloadIntent(json.optBoolean("active",true));break;
+                    case "external-link":listener.externalLink(json.optString("url"));break;
+                    case "popup-attempt":listener.popupAttempt(json.optString("url"));break;
+                    case "tools":listener.tools();break;
+                }
+            }catch(Exception ignored){status="Ignored invalid website message";}
+        });
+        available=true;
+        if(early())WebViewCompat.addDocumentStartJavaScript(web,script,origins);
+    }
+    private boolean early(){return WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT);}
+    void disconnect(){status=available?"Waiting for website":"Update Android System WebView";}
+    void install(String url){if(available&&NavigationPolicy.trusted(url))web.evaluateJavascript(script,null);}
+}

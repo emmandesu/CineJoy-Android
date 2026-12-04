@@ -1,0 +1,29 @@
+[package]
+name = "cinejoy-core"
+version = "3.0.0"
+edition = "2021"
+rust-version = "1.90"
+publish = false
+description = "CineJoy Android application core by EMFLO"
+
+[lib]
+name = "cinejoy_core"
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+jni = "0.21.1"
+regex = "1.12"
+url = "2.5"
+percent-encoding = "2.3"
+sha2 = "0.10"
+subtle = "2.6"
+reqwest = { version = "0.12", default-features = false, features = ["blocking", "rustls-tls"] }
+hickory-proto = { version = "0.24.4", default-features = false }
+base64 = "0.22"
+
+[profile.release]
+lto = "thin"
+codegen-units = 1
+opt-level = "s"
+strip = "debuginfo"
+panic = "unwind"

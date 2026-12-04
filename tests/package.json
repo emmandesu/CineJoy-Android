@@ -1,0 +1,10 @@
+{
+  "private": true,
+  "name": "cinejoy-pip-regression",
+  "scripts": {
+    "test": "node --test *.test.cjs"
+  },
+  "devDependencies": {
+    "jsdom": "26.1.0"
+  }
+}

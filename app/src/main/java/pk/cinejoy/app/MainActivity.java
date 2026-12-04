@@ -1,0 +1,454 @@
+package pk.cinejoy.app;
+
+import android.app.*;
+import android.content.*;
+import android.content.pm.*;
+import android.content.res.Configuration;
+import android.graphics.Color;
+import android.graphics.Insets;
+import android.graphics.drawable.GradientDrawable;
+import android.net.Uri;
+import android.net.ConnectivityManager;
+import android.net.Network;
+import android.net.NetworkCapabilities;
+import android.provider.Settings;
+import android.net.http.SslError;
+import android.os.*;
+import android.view.*;
+import android.webkit.*;
+import android.widget.*;
+import java.util.*;
+
+/** The website's real frontend is packaged locally; its data and playback remain online. */
+public class MainActivity extends Activity {
+    private static final String CREDIT="© EMFLO. All rights reserved for this app’s original code and design. Media and third-party assets belong to their respective owners. This app does not host media; availability is provided by CineJoy and external providers.";
+    private Downloads downloads;
+    private BrowserLinks browserLinks;
+    private boolean processingAuthReturn;
+    private DebugLog logs;
+    private DebugBridge debugBridge;
+    private SubtitleBridge subtitleBridge;
+    private DiagnosticsUi diagnosticUi;
+    private AppToolsPage toolsPage;
+    private ReleaseAnnouncement announcement;
+    private boolean pageReady;
+    private ConnectivityManager connectivity;
+    private ConnectivityManager.NetworkCallback networkCallback;
+    private long downloadIntentUntil;
+    private long lastSignInFailure = -5_000;
+    private static final String HOME="https://cinejoy.pk/";
+    private final Handler handler=new Handler(Looper.getMainLooper());
+    private final List<WebView> popups=new ArrayList<>();
+    private FrameLayout root,body,fullscreen;
+    private StartupSplash loading;
+    private ProgressBar navigationProgress;
+    private final StartupGate startup=new StartupGate();
+    private String readinessScript;
+    private boolean readinessInFlight;
+    private int pollingGeneration=-1;
+    private Dialog appSheet;
+    private WebView web;
+    private SiteBundle bundle;
+    private SiteBridge siteBridge;
+    private AppNetwork appNetwork;
+    private PublicResources publicResources;
+    private boolean networkReady;
+    private View custom;
+    private WebChromeClient.CustomViewCallback customCallback;
+    private volatile boolean liveMode;
+    private boolean destroyed,resumed;
+    private String currentUrl=HOME,lastError="No connection errors reported.",lastJsError="None";
+    private int loadGeneration;
+    private long loadStarted;
+
+    @Override public void onCreate(Bundle state){
+        super.onCreate(state);
+        liveMode=getPreferences(MODE_PRIVATE).getBoolean("live",false);
+        logs=DebugLog.get(this);logs.record("INFO","app","Activity created");logs.record("INFO","native-core",RustCore.info());
+        appNetwork=AppNetwork.get(this);publicResources=new PublicResources(appNetwork,logs);
+        browserLinks=new BrowserLinks(this,logs,this::handleIncomingLink);
+        bundle=SiteBundle.get(this,logs);
+        if(state==null&&!liveMode&&bundle.pending())bundle.apply();
+        announcement=new ReleaseAnnouncement(this,state!=null&&state.getBoolean("release-shown",false));
+        try{readinessScript=bundle.read("android-ready.js");}catch(java.io.IOException e){throw new IllegalStateException("Missing readiness script",e);}
+        buildViews();downloads=new Downloads(this,logs);configureWebView();watchConnectivity();
+        diagnosticUi=new DiagnosticsUi(this,logs,bundle,()->{if(debugBridge!=null)debugBridge.sync();},()->{setLive(false);open(currentUrl);},this::networkSettings);
+        try{debugBridge=new DebugBridge(web,logs,bundle.read("android-debug.js"));}catch(java.io.IOException e){logs.record("ERROR","debug","Missing diagnostic script");}
+        try{subtitleBridge=new SubtitleBridge(web,logs,bundle.read("android-subtitles.js"));}catch(java.io.IOException e){logs.record("ERROR","subtitle","Missing subtitle adapter");}
+        try{siteBridge=new SiteBridge(web,bundle.read("android-site.js"),new SiteBridge.Listener(){
+            public void download(String url,String name){downloadIntentUntil=0;downloads.offer(url,name,web.getSettings().getUserAgentString(),null,null);}
+            public void downloadIntent(boolean active){downloadIntentUntil=active?SystemClock.elapsedRealtime()+2500:0;}
+            public void externalLink(String url){
+                if(browserLinks.authorize(url))return;
+                logs.record("INFO","links","Explicit website link · "+PopupPolicy.destination(url));askExternal(url);
+            }
+            public void popupAttempt(String url){logs.record("INFO","popup","Website window.open requested · "+PopupPolicy.destination(url));}
+            public void tools(){toolsMenu();}
+        });}
+        catch(java.io.IOException e){throw new IllegalStateException("Missing site adapter",e);}
+        if(Build.VERSION.SDK_INT>=33)getOnBackInvokedDispatcher().registerOnBackInvokedCallback(0,this::back);
+        if(state!=null){currentUrl=state.getString("url",HOME);liveMode=state.getBoolean("live",liveMode);}
+        appNetwork.apply(appNetwork.mode(),error->{
+            if(destroyed)return;
+            if(error!=null){showError("DNS setup could not finish",error);return;}
+            networkReady=true;
+            if(handleLinkIntent(getIntent())){ /* Valid return opened after DNS is ready. */ }
+            else if(state==null||web.restoreState(state)==null)open(currentUrl);
+            else {beginLoading();checkReady(loadGeneration);}
+            bundle.autoCheck();
+        });
+    }
+    private void buildViews(){
+        if(Build.VERSION.SDK_INT>=30)getWindow().setDecorFitsSystemWindows(false);
+        else getWindow().getDecorView().setSystemUiVisibility(1792);
+        root=new FrameLayout(this);root.setBackgroundColor(Color.BLACK);
+        body=new FrameLayout(this);root.addView(body,new FrameLayout.LayoutParams(-1,-1));
+        body.setOnApplyWindowInsetsListener((v,in)->{
+            if(Build.VERSION.SDK_INT>=30){Insets i=in.getInsets(WindowInsets.Type.systemBars()|WindowInsets.Type.displayCutout()|WindowInsets.Type.ime());v.setPadding(i.left,i.top,i.right,i.bottom);}
+            else v.setPadding(in.getSystemWindowInsetLeft(),in.getSystemWindowInsetTop(),in.getSystemWindowInsetRight(),in.getSystemWindowInsetBottom());
+            return in;
+        });
+        web=new WebView(this);web.setBackgroundColor(Color.BLACK);web.setOverScrollMode(View.OVER_SCROLL_NEVER);
+        body.addView(web,new FrameLayout.LayoutParams(-1,-1));
+        navigationProgress=new ProgressBar(this,null,android.R.attr.progressBarStyleHorizontal);navigationProgress.setIndeterminate(true);navigationProgress.setIndeterminateTintList(android.content.res.ColorStateList.valueOf(GlassUi.GREEN));navigationProgress.setVisibility(View.GONE);
+        body.addView(navigationProgress,new FrameLayout.LayoutParams(-1,GlassUi.dp(this,2),Gravity.TOP));
+        loading=new StartupSplash(this,()->open(currentUrl),this::toolsMenu);
+        body.addView(loading,new FrameLayout.LayoutParams(-1,-1));
+        fullscreen=new FrameLayout(this);fullscreen.setBackgroundColor(Color.BLACK);fullscreen.setVisibility(View.GONE);root.addView(fullscreen,new FrameLayout.LayoutParams(-1,-1));
+        setContentView(root);body.requestApplyInsets();
+    }
+    private void configureWebView(){
+        WebSettings settings=web.getSettings();settings.setJavaScriptEnabled(true);settings.setDomStorageEnabled(true);
+        settings.setAllowFileAccess(false);settings.setAllowContentAccess(false);settings.setMixedContentMode(WebSettings.MIXED_CONTENT_NEVER_ALLOW);
+        settings.setUseWideViewPort(true);settings.setLoadWithOverviewMode(true);settings.setMediaPlaybackRequiresUserGesture(true);
+        settings.setSupportMultipleWindows(true);settings.setJavaScriptCanOpenWindowsAutomatically(false);settings.setSafeBrowsingEnabled(true);
+        CookieManager.getInstance().setAcceptCookie(true);CookieManager.getInstance().setAcceptThirdPartyCookies(web,getPreferences(MODE_PRIVATE).getBoolean("playerCookies",true));
+        WebView.setWebContentsDebuggingEnabled((getApplicationInfo().flags&ApplicationInfo.FLAG_DEBUGGABLE)!=0);
+        ServiceWorkerController.getInstance().setServiceWorkerClient(new ServiceWorkerClient(){
+            @Override public WebResourceResponse shouldInterceptRequest(WebResourceRequest r){WebResourceResponse publicResponse=publicResources.intercept(r);return publicResponse!=null?publicResponse:liveMode||!"GET".equals(r.getMethod())?null:bundle.intercept(r.getUrl().toString(),r.isForMainFrame());}
+        });
+        web.setWebViewClient(new WebViewClient(){
+            @Override public WebResourceResponse shouldInterceptRequest(WebView v,WebResourceRequest r){
+                WebResourceResponse publicResponse=publicResources.intercept(r);if(publicResponse!=null)return publicResponse;
+                if(liveMode||!"GET".equals(r.getMethod()))return null;
+                return bundle.intercept(r.getUrl().toString(),r.isForMainFrame());
+            }
+            @Override public boolean shouldOverrideUrlLoading(WebView v,WebResourceRequest r){
+                if(!r.isForMainFrame())return false;
+                String url=r.getUrl().toString();
+                if(browserLinks.authorize(url))return true;
+                if(AuthPolicy.callbackProvider(url)!=null){handleIncomingLink(url);return true;}
+                if(NavigationPolicy.trusted(url))return false;
+                if(NavigationPolicy.https(url)&&(SystemClock.elapsedRealtime()<downloadIntentUntil||(r.hasGesture()&&DownloadPolicy.fileResponse(null,null,Uri.parse(url).getPath())))){downloadIntentUntil=0;downloads.offer(url,"",v.getSettings().getUserAgentString(),null,null);}
+                else logs.record("WARN","navigation","Blocked unrequested external navigation · gesture="+r.hasGesture()+" · "+PopupPolicy.destination(url));
+                return true;
+            }
+            @Override public void onPageStarted(WebView v,String url,android.graphics.Bitmap icon){
+                if(subtitleBridge!=null)subtitleBridge.reset();
+                logs.record("INFO","page","Navigation started: "+LogSanitizer.url(url));
+                if(debugBridge!=null)debugBridge.install(url);
+                if(subtitleBridge!=null)subtitleBridge.install(url);
+                if(siteBridge!=null){siteBridge.disconnect();siteBridge.install(url);}
+                if(NavigationPolicy.trusted(url))currentUrl=AuthPolicy.displayUrl(url);
+                beginLoading();checkReady(loadGeneration);
+            }
+            @Override public void onPageFinished(WebView v,String url){
+                CookieManager.getInstance().flush();if(NavigationPolicy.trusted(url))currentUrl=AuthPolicy.displayUrl(url);
+                logs.record("INFO","page","Navigation finished: "+LogSanitizer.url(url));
+                if(debugBridge!=null)debugBridge.install(url);
+                if(subtitleBridge!=null)subtitleBridge.install(url);
+                if(siteBridge!=null)siteBridge.install(url);
+                checkReady(loadGeneration);
+            }
+            @Override public void onLoadResource(WebView v,String url){if(logs.enabled())logs.record("INFO","resource-request",LogSanitizer.url(url));}
+            @Override public void doUpdateVisitedHistory(WebView v,String url,boolean reload){if(NavigationPolicy.trusted(url)){currentUrl=AuthPolicy.displayUrl(url);if(AuthPolicy.callbackProvider(url)==null)processingAuthReturn=false;updateAppTools();}}
+            @Override public void onReceivedError(WebView v,WebResourceRequest r,WebResourceError e){
+                lastError=(r.isForMainFrame()?"Page: ":"Resource: ")+"WebView "+e.getErrorCode()+" · "+safeHost(r.getUrl().toString())+" · "+errorName(e.getErrorCode());
+                logs.record("ERROR","webview",lastError+" · "+LogSanitizer.url(r.getUrl().toString()));
+                if(r.isForMainFrame())showError("This page could not connect",lastError);
+            }
+            @Override public void onReceivedHttpError(WebView v,WebResourceRequest r,WebResourceResponse response){
+                lastError=(r.isForMainFrame()?"Page: ":"Resource: ")+"HTTP "+response.getStatusCode()+" · "+safeHost(r.getUrl().toString());
+                logs.record(response.getStatusCode()>=500?"ERROR":"WARN","http",lastError+" · "+LogSanitizer.url(r.getUrl().toString()));
+                if (response.getStatusCode() >= 500 && isAccountSignInRequest(r)) {
+                    long now = SystemClock.elapsedRealtime();
+                    if (resumed && now - lastSignInFailure >= 5_000) {
+                        lastSignInFailure = now;
+                        Toast.makeText(MainActivity.this,
+                                "CineJoy’s sign-in server is unavailable (HTTP " + response.getStatusCode()
+                                        + "). Try again later.", Toast.LENGTH_LONG).show();
+                    }
+                }
+                if(r.isForMainFrame())showError("Website returned an error",lastError);
+            }
+            @Override public void onReceivedSslError(WebView v,SslErrorHandler ssl,SslError error){
+                ssl.cancel();lastError="TLS certificate error "+error.getPrimaryError()+" · "+safeHost(error.getUrl());
+                logs.record("ERROR","tls",lastError);
+                if(error.getUrl().equals(currentUrl))showError("Secure connection failed",lastError);
+            }
+            @Override public boolean onRenderProcessGone(WebView v,RenderProcessGoneDetail detail){
+                logs.record("ERROR","renderer",detail.didCrash()?"WebView renderer crashed":"WebView renderer was terminated");bundle.rollbackTrial();
+                handler.removeCallbacksAndMessages(null);body.removeView(v);v.destroy();web=null;recreate();return true;
+            }
+        });
+        web.setWebChromeClient(new WebChromeClient(){
+            @Override public void onShowCustomView(View view,CustomViewCallback callback){showFullscreen(view,callback);}
+            @Override public void onHideCustomView(){hideFullscreen();}
+            @Override public boolean onConsoleMessage(ConsoleMessage message){
+                String level=message.messageLevel()==ConsoleMessage.MessageLevel.ERROR?"ERROR":message.messageLevel()==ConsoleMessage.MessageLevel.WARNING?"WARN":"INFO";
+                if(logs.enabled())logs.record(level,"console",message.message()+" · "+LogSanitizer.url(message.sourceId())+":"+message.lineNumber());
+                // The always-available connection summary stores no raw console text.
+                if(message.messageLevel()==ConsoleMessage.MessageLevel.ERROR)lastJsError="JavaScript error at "+safeHost(message.sourceId())+":"+message.lineNumber();
+                return false;
+            }
+            @Override public void onPermissionRequest(PermissionRequest request){request.deny();}
+            @Override public boolean onCreateWindow(WebView view,boolean dialog,boolean userGesture,Message result){
+                if(!userGesture){logs.record("WARN","popup","Blocked new window without a user gesture; frame unknown");return false;}
+                if(popups.size()>=3){logs.record("WARN","popup","Blocked repeated new windows; frame unknown");return false;}
+                logs.record("INFO","popup","Inspecting new window after a tap; originating frame unknown");
+                WebView popup=new WebView(MainActivity.this);popups.add(popup);popup.getSettings().setAllowFileAccess(false);popup.getSettings().setAllowContentAccess(false);
+                popup.setWebViewClient(new WebViewClient(){
+                    boolean handled,waiting;
+                    private boolean handle(String url){
+                        if(handled)return true;
+                        PopupPolicy.Action action=PopupPolicy.decide(url,SystemClock.elapsedRealtime()<downloadIntentUntil);
+                        if(action==PopupPolicy.Action.WAIT){if(!waiting){waiting=true;logs.record("INFO","popup","Waiting for a blank window's destination");}return false;}
+                        handled=true;
+                        logs.record(action==PopupPolicy.Action.BLOCK?"WARN":"INFO","popup",action.name()+" · "+PopupPolicy.destination(url));
+                        switch(action){
+                            case AUTH:browserLinks.authorize(url);break;
+                            case AUTH_RETURN:handleIncomingLink(url);break;
+                            case DOWNLOAD:downloadIntentUntil=0;downloads.offer(url,"",web.getSettings().getUserAgentString(),null,null);break;
+                            case IN_APP:open(url);break;
+                            default:break; // No toast, dialog, browser launch or change to playback.
+                        }
+                        handler.post(()->destroyPopup(popup));return true;
+                    }
+                    @Override public boolean shouldOverrideUrlLoading(WebView v,WebResourceRequest r){return !r.isForMainFrame()||handle(r.getUrl().toString());}
+                    @Override public void onPageStarted(WebView v,String url,android.graphics.Bitmap icon){handle(url);}
+                    @Override public WebResourceResponse shouldInterceptRequest(WebView v,WebResourceRequest r){
+                        // This temporary window only routes URLs. Never load an ad/redirect document.
+                        return new WebResourceResponse("text/plain","UTF-8",new java.io.ByteArrayInputStream(new byte[0]));
+                    }
+                });
+                ((WebView.WebViewTransport)result.obj).setWebView(popup);result.sendToTarget();handler.postDelayed(()->{if(popups.contains(popup)){logs.record("INFO","popup","Closed empty or unresolved popup after 10 seconds");destroyPopup(popup);}},10000);return true;
+            }
+        });
+        web.setDownloadListener((url,agent,disposition,mime,size)->downloads.offer(url,"",agent,disposition,mime));
+    }
+    private static boolean isAccountSignInRequest(WebResourceRequest request) {
+        Uri url = request.getUrl();
+        String host = url.getHost();
+        String method = request.getMethod();
+        return "https".equals(url.getScheme()) && (url.getPort() == -1 || url.getPort() == 443)
+                && ("server2.wing.st".equals(host) || "server.wing.st".equals(host))
+                && "/api/auth/login".equals(url.getEncodedPath())
+                && ("OPTIONS".equals(method) || "POST".equals(method));
+    }
+    private void beginLoading(){
+        loadGeneration=startup.begin();loadStarted=SystemClock.elapsedRealtime();readinessInFlight=false;pollingGeneration=-1;pageReady=false;removeError();
+        if(!startup.complete())loading.reset();
+        else {loading.dispose();loading.setVisibility(View.GONE);navigationProgress.setVisibility(View.VISIBLE);}
+        updateAppTools();watchLoad(loadGeneration);
+    }
+    private void checkReady(int generation){
+        if(destroyed||web==null||!startup.current(generation)||startup.ready()||startup.waitingForFrame())return;
+        if(!online()){showError("You’re offline","Connect to Wi-Fi or mobile data to browse CineJoy. Your downloaded files are still available.");return;}
+        // Page-finished and the poll loop can arrive together: allow only one probe at a time.
+        if(readinessInFlight)return;
+        readinessInFlight=true;
+        web.evaluateJavascript(readinessScript,result->{
+            if(destroyed||!startup.current(generation))return;
+            readinessInFlight=false;
+            if(startup.sample(generation,"true".equals(result))){
+                loading.rendering();
+                web.postVisualStateCallback(generation,new WebView.VisualStateCallback(){
+                    @Override public void onComplete(long request){
+                        if(destroyed||!startup.rendered(generation))return;
+                        pageReady=true;navigationProgress.setVisibility(View.GONE);removeError();
+                        if(!liveMode)bundle.confirm();logs.record("INFO","page","Frontend rendered · "+(liveMode?"Live website":bundle.source()));
+                        if(loading.getVisibility()==View.VISIBLE)loading.finish(()->{if(!destroyed)updateAppTools();});else updateAppTools();
+                    }
+                });
+                return;
+            }
+            if(pollingGeneration!=generation){pollingGeneration=generation;handler.postDelayed(()->{if(pollingGeneration==generation)pollingGeneration=-1;checkReady(generation);},400);}
+        });
+    }
+    private void open(String url){
+        if(!NavigationPolicy.trusted(url))return;
+        closeToolsPage();
+        if(!networkReady){networkSettings();return;}
+        processingAuthReturn=AuthPolicy.callbackProvider(url)!=null;
+        currentUrl=AuthPolicy.displayUrl(url);beginLoading();
+        if(!online()){showError("You’re offline","Connect to Wi-Fi or mobile data to browse CineJoy. Your downloaded files are still available.");return;}
+        if(!liveMode&&NavigationPolicy.page(NavigationPolicy.path(url))) {
+            // No request to the remote HTML endpoint is needed to start the app.
+            web.loadDataWithBaseURL(url,bundle.html(),"text/html","UTF-8",url);
+        } else web.loadUrl(url);
+    }
+    private void watchLoad(int generation){
+        // A slow site keeps its initial cover. Time alone is never evidence that it is ready.
+        handler.postDelayed(()->{
+            if(destroyed||!startup.current(generation)||startup.ready())return;
+            if(!online()){showError("You’re offline","Connect to Wi-Fi or mobile data. Your downloads are still available.");return;}
+            if(!startup.complete())loading.slow();
+            logs.record("WARN","page","Still waiting for usable content or its first rendered frame");
+        },15000);
+    }
+    private boolean online(){
+        if(connectivity==null)return true;
+        NetworkCapabilities c=connectivity.getNetworkCapabilities(connectivity.getActiveNetwork());
+        return c!=null&&c.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET);
+    }
+    private void watchConnectivity(){
+        connectivity=(ConnectivityManager)getSystemService(CONNECTIVITY_SERVICE);
+        networkCallback=new ConnectivityManager.NetworkCallback(){
+            @Override public void onAvailable(Network network){appNetwork.clearCache();logs.record("INFO","network","Network available; app DNS cache cleared");}
+            @Override public void onLost(Network network){logs.record("WARN","network","Network lost");handler.post(()->{if(!destroyed&&!online()&&loading.getVisibility()==View.VISIBLE)showError("You’re offline","Connect to Wi-Fi or mobile data to browse CineJoy. Your downloads are still available.");});}
+        };
+        connectivity.registerDefaultNetworkCallback(networkCallback);
+    }
+    private void showError(String title,String detail){
+        if(destroyed)return;
+        logs.record("ERROR","page",title+" · "+detail);
+        if(!liveMode&&bundle.rollbackTrial()&&online()){open(currentUrl);return;}
+        startup.fail();readinessInFlight=false;pageReady=false;updateAppTools();loading.dispose();loading.setVisibility(View.GONE);navigationProgress.setVisibility(View.GONE);removeError();
+        View screen=GlassUi.offline(this,title,detail,online(),()->open(currentUrl),downloads::show,()->{
+            try{startActivity(new Intent(Build.VERSION.SDK_INT>=29?Settings.Panel.ACTION_INTERNET_CONNECTIVITY:Settings.ACTION_WIRELESS_SETTINGS));}catch(ActivityNotFoundException ignored){}
+        },this::toolsMenu,this::about);
+        body.addView(screen,new FrameLayout.LayoutParams(-1,-1));
+    }
+    private final Runnable announceWhenReady=()->{
+        if(announcement!=null&&!destroyed)announcement.maybeShow(pageReady,
+            processingAuthReturn||loading.getVisibility()==View.VISIBLE||toolsPage!=null||!resumed||!hasWindowFocus()||custom!=null||NavigationPolicy.watch(NavigationPolicy.path(currentUrl)));
+    };
+    private void scheduleAnnouncement(){if(destroyed)return;handler.removeCallbacks(announceWhenReady);handler.postDelayed(announceWhenReady,400);}
+    @Override public void onWindowFocusChanged(boolean focus){super.onWindowFocusChanged(focus);if(focus){if(toolsPage!=null)toolsPage.refresh();scheduleAnnouncement();}}
+    private void updateAppTools(){
+        if(toolsPage!=null)toolsPage.bringToFront();
+        if(announcement!=null&&(custom!=null||NavigationPolicy.watch(NavigationPolicy.path(currentUrl))))announcement.dismissForPlayback();
+        scheduleAnnouncement();
+    }
+    private void sharePage(){startActivity(Intent.createChooser(new Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT,currentUrl),"Share page"));}
+    private void removeError(){View old=body.findViewWithTag("connection-error");if(old!=null)body.removeView(old);}
+    private void setLive(boolean enabled){liveMode=enabled;getPreferences(MODE_PRIVATE).edit().putBoolean("live",enabled).apply();web.stopLoading();web.clearCache(true);}
+    private void showSheet(Dialog sheet){
+        if(appSheet!=null&&appSheet.isShowing())appSheet.dismiss();appSheet=sheet;sheet.show();
+    }
+    private void about(){
+        showSheet(GlassUi.message(this,"About CineJoy","Version "+BuildConfig.VERSION_NAME+" · Rust core",GlassUi.ATTRIBUTION+"\n\n"+CREDIT+"\n\n"+RustCore.info()+"\n\nIntro data provided by IntroDB (introdb.app). Flag images from FlagsAPI (flagsapi.com).","Done",null));
+    }
+    private void toolsMenu(){
+        if(destroyed)return;
+        if(toolsPage!=null){toolsPage.bringToFront();return;}
+        if(announcement!=null)announcement.dismissForPlayback();
+        toolsPage=new AppToolsPage(this,()->new AppToolsPage.State(liveMode,getPreferences(MODE_PRIVATE).getBoolean("playerCookies",true),logs.enabled(),appNetwork.status()),this::toolsCommand,this::closeToolsPage);
+        body.addView(toolsPage,new FrameLayout.LayoutParams(-1,-1));web.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS);
+    }
+    private void closeToolsPage(){
+        if(toolsPage==null)return;body.removeView(toolsPage);toolsPage=null;web.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_AUTO);
+        if(siteBridge!=null)web.evaluateJavascript("window.dispatchEvent(new Event('cinejoy-tools-closed'))",null);
+    }
+    private void toolsCommand(int i){
+        switch(i){
+            case 0:downloads.show();break;
+            case 1:networkSettings();break;
+            case 2:open(currentUrl);break;
+            case 3:open(HOME);break;
+            case 4:setLive(!liveMode);open(currentUrl);break;
+            case 5:diagnostics();break;
+            case 6:about();break;
+            case 7:boolean enabled=!getPreferences(MODE_PRIVATE).getBoolean("playerCookies",true);getPreferences(MODE_PRIVATE).edit().putBoolean("playerCookies",enabled).apply();CookieManager.getInstance().setAcceptThirdPartyCookies(web,enabled);Toast.makeText(this,"Player cookies "+(enabled?"enabled":"disabled")+". Reload to apply.",Toast.LENGTH_SHORT).show();break;
+            case 8:sharePage();break;
+            case 9:external(currentUrl);break;
+            case 10:finish();break;
+            case 12:diagnosticUi.debug();break;
+            case 13:diagnosticUi.assets();break;
+            case 14:announcement.openNotes();break;
+            case 15:browserLinks.show();break;
+        }
+        if(toolsPage!=null)toolsPage.refresh();
+    }
+    private void networkSettings(){
+        showSheet(NetworkUi.create(this,appNetwork,()->{
+            networkReady=true;appNetwork.clearCache();publicResources.reset();
+            web.stopLoading();if(subtitleBridge!=null)subtitleBridge.networkChanged();
+            if(handleLinkIntent(getIntent()))return;open(currentUrl);
+        }));
+    }
+    private void diagnostics(){
+        PackageInfo provider=WebView.getCurrentWebViewPackage();
+        String info="CineJoy Hybrid "+BuildConfig.VERSION_NAME+" ("+BuildConfig.VERSION_CODE+")\nMode: "+(liveMode?"Live website":"Bundled interface")+"\nBundled assets: "+bundle.count()+"\nServed locally: "+bundle.served.get()+"\nAndroid: "+Build.VERSION.RELEASE+"\nWebView: "+(provider==null?"unavailable":provider.versionName)+"\nHost: "+safeHost(currentUrl)+"\nLast network issue: "+lastError+"\nLast script issue: "+lastJsError+"\nDNS: "+appNetwork.status()+"\nDownloads: "+downloads.lastIssue+"\nDebug recording: "+logs.enabled()+"\nAssets: "+bundle.status();
+        showSheet(GlassUi.message(this,"Connection details","App & player status",info,"Copy details",()->{((android.content.ClipboardManager)getSystemService(CLIPBOARD_SERVICE)).setPrimaryClip(ClipData.newPlainText("CineJoy diagnostics",info));Toast.makeText(this,"Details copied",Toast.LENGTH_SHORT).show();}));
+    }
+    private boolean handleLinkIntent(Intent intent){
+        if(intent==null)return false;
+        String url=null;
+        if(Intent.ACTION_VIEW.equals(intent.getAction())&&intent.getData()!=null)url=intent.getData().toString();
+        else if(Intent.ACTION_SEND.equals(intent.getAction())&&"text/plain".equals(intent.getType()))url=AuthPolicy.sharedLink(intent.getCharSequenceExtra(Intent.EXTRA_TEXT));
+        // Never retain an authorization code in the launch intent or saved UI state.
+        intent.setData(null);intent.removeExtra(Intent.EXTRA_TEXT);intent.setClipData(null);
+        return url!=null&&handleIncomingLink(url);
+    }
+    private boolean handleIncomingLink(String url){
+        String destination;
+        String path=NavigationPolicy.path(url);
+        if(path!=null&&path.startsWith("/connect/")){
+            destination=browserLinks.consume(url);
+            if(destination==null){
+                logs.record("WARN","auth","Rejected unmatched, expired or already used sign-in return");
+                showSheet(GlassUi.message(this,"Sign-in link expired","Connect again from Account","This return link does not match a sign-in started in this app, or it has already been used. Open Account and start Connect Trakt or Connect Simkl again.","Open Account",()->open(HOME+"settings")));
+                return false;
+            }
+            logs.record("INFO","auth","Accepted "+AuthPolicy.callbackProvider(url)+" return; completing in CineJoy");
+        }else destination=AuthPolicy.pageLink(url);
+        if(destination==null){logs.record("WARN","links","Unsupported incoming link rejected");return false;}
+        if(custom!=null)hideFullscreen();
+        if(announcement!=null)announcement.dismissForPlayback();
+        if(appSheet!=null)appSheet.dismiss();
+        web.onResume();open(destination);return true;
+    }
+    private void askExternal(String url){
+        if(!NavigationPolicy.https(url)){logs.record("WARN","links","Blocked unsupported destination · "+PopupPolicy.destination(url));return;}
+        new AlertDialog.Builder(this).setTitle("Open external website?").setMessage(safeHost(url)).setNegativeButton("Stay here",null).setPositiveButton("Open",(d,w)->external(url)).show();
+    }
+    private void external(String url){browserLinks.openBrowser(AuthPolicy.displayUrl(url));}
+    private void destroyPopup(WebView popup){if(popups.remove(popup)){popup.stopLoading();popup.destroy();}}
+    private void showFullscreen(View view,WebChromeClient.CustomViewCallback callback){
+        if(custom!=null){callback.onCustomViewHidden();return;}custom=view;updateAppTools();customCallback=callback;body.setVisibility(View.GONE);fullscreen.setVisibility(View.VISIBLE);fullscreen.addView(view,new FrameLayout.LayoutParams(-1,-1));
+        getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);setRequestedOrientation(ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE);immersive(true);
+    }
+    private void hideFullscreen(){
+        if(custom==null)return;fullscreen.removeAllViews();fullscreen.setVisibility(View.GONE);body.setVisibility(View.VISIBLE);custom=null;updateAppTools();WebChromeClient.CustomViewCallback callback=customCallback;customCallback=null;if(callback!=null)callback.onCustomViewHidden();
+        getWindow().clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);setRequestedOrientation(ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED);immersive(false);
+    }
+    @Override public void onConfigurationChanged(Configuration configuration){
+        super.onConfigurationChanged(configuration);body.requestApplyInsets();
+        // Keep the existing video and WebView across orientation changes.
+    }
+    private void immersive(boolean enabled){
+        if(Build.VERSION.SDK_INT>=30){WindowInsetsController c=getWindow().getInsetsController();if(c!=null){c.setSystemBarsBehavior(WindowInsetsController.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE);if(enabled)c.hide(WindowInsets.Type.systemBars());else c.show(WindowInsets.Type.systemBars());}}
+        else getWindow().getDecorView().setSystemUiVisibility(enabled?5894:1792);
+    }
+    private void back(){if(toolsPage!=null){closeToolsPage();return;}if(body.findViewWithTag("connection-error")!=null){toolsMenu();return;}if(custom!=null){hideFullscreen();return;}if(web!=null&&web.canGoBack())web.goBack();else toolsMenu();}
+    @Override public void onBackPressed(){back();}
+    @Override public boolean onCreateOptionsMenu(Menu menu){menu.add("App tools").setShowAsAction(MenuItem.SHOW_AS_ACTION_NEVER);return true;}
+    @Override public boolean onOptionsItemSelected(MenuItem item){toolsMenu();return true;}
+    @Override public boolean onKeyLongPress(int key,KeyEvent event){if(key==KeyEvent.KEYCODE_BACK){toolsMenu();return true;}return super.onKeyLongPress(key,event);}
+    @Override protected void onSaveInstanceState(Bundle state){super.onSaveInstanceState(state);state.putString("url",currentUrl);state.putBoolean("live",liveMode);state.putBoolean("release-shown",announcement!=null&&announcement.shown());if(web!=null&&!processingAuthReturn)web.saveState(state);}
+    @Override protected void onStart(){super.onStart();if(web!=null)web.onResume();}
+    @Override protected void onResume(){super.onResume();resumed=true;if(browserLinks!=null)browserLinks.resumed();if(web!=null)web.onResume();if(announcement!=null)announcement.foreground(true);scheduleAnnouncement();}
+    @Override protected void onPause(){resumed=false;if(announcement!=null)announcement.foreground(false);super.onPause();}
+    @Override protected void onStop(){
+        if(web!=null){web.evaluateJavascript("document.querySelectorAll('video,audio').forEach(v=>v.pause())",null);web.onPause();}
+        super.onStop();
+    }
+    @Override protected void onNewIntent(Intent intent){super.onNewIntent(intent);setIntent(intent);if(networkReady)handleLinkIntent(intent);/* Launcher-only returns keep existing playback. */}
+    @Override protected void onDestroy(){destroyed=true;if(loading!=null)loading.dispose();if(publicResources!=null)publicResources.close();if(subtitleBridge!=null)subtitleBridge.close();if(browserLinks!=null)browserLinks.close();if(announcement!=null)announcement.close();if(diagnosticUi!=null)diagnosticUi.close();if(appSheet!=null)appSheet.dismiss();handler.removeCallbacksAndMessages(null);if(siteBridge!=null)siteBridge.disconnect();if(downloads!=null)downloads.close();if(connectivity!=null&&networkCallback!=null)connectivity.unregisterNetworkCallback(networkCallback);for(WebView p:new ArrayList<>(popups))destroyPopup(p);if(custom!=null)hideFullscreen();if(web!=null){body.removeView(web);web.destroy();}ServiceWorkerController.getInstance().setServiceWorkerClient(null);super.onDestroy();}
+    @Override protected void onActivityResult(int request,int result,Intent data){super.onActivityResult(request,result,data);if(downloads!=null)downloads.activityResult(request,result,data);if(diagnosticUi!=null)diagnosticUi.result(request,result,data);}
+    @Override public void onRequestPermissionsResult(int code,String[] permissions,int[] results){super.onRequestPermissionsResult(code,permissions,results);downloads.permissionResult(code,results);}
+    private int dp(int value){return Math.round(value*getResources().getDisplayMetrics().density);}
+    private static String safeHost(String url){try{String host=Uri.parse(url).getHost();return host==null?"bundled page":host;}catch(Exception e){return "unknown host";}}
+    private static String errorName(int code){switch(code){case -2:return "DNS lookup failed";case -6:return "Connection failed";case -7:return "Connection interrupted";case -8:return "Connection timed out";case -10:return "Unsupported URL";case -11:return "TLS handshake failed";case -12:return "Invalid URL";default:return "Page load failed";}}
+}

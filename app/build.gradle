@@ -1,0 +1,89 @@
+plugins { id 'com.android.application' }
+
+def releaseKeystore = providers.environmentVariable('CINEJOY_KEYSTORE').orNull
+def releaseSigning = [
+    storePassword: providers.environmentVariable('CINEJOY_STORE_PASSWORD').orNull,
+    keyAlias: providers.environmentVariable('CINEJOY_KEY_ALIAS').orNull,
+    keyPassword: providers.environmentVariable('CINEJOY_KEY_PASSWORD').orNull
+]
+if (releaseKeystore && releaseSigning.values().any { !it }) {
+    throw new GradleException('Provide all CineJoy release signing environment variables.')
+}
+
+android {
+    namespace 'pk.cinejoy.app'
+    compileSdk 36
+    sourceSets.main.jniLibs.srcDir layout.buildDirectory.dir("generated/rustJniLibs")
+    packaging { jniLibs { useLegacyPackaging = false } }
+    buildFeatures { buildConfig true }
+    defaultConfig {
+        applicationId 'pk.cinejoy.hybrid'
+        minSdk 26
+        targetSdk 36
+        versionCode 22
+        versionName '3.0.6'
+    }
+    androidResources {
+        // AAPT's default ignores directories beginning with "_", including Svelte's _app.
+        ignoreAssetsPattern '!.git:!.svn:!CVS:!*.scc:!.*:!*~:!thumbs.db:!picasa.ini'
+    }
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_1_8
+        targetCompatibility JavaVersion.VERSION_1_8
+    }
+    testOptions {
+        unitTests.includeAndroidResources = true
+        unitTests.all {
+            systemProperty 'robolectric.dependency.repo.url', 'https://repo.maven.apache.org/maven2'
+            ['http.proxyHost','http.proxyPort','https.proxyHost','https.proxyPort'].each { name ->
+                if (System.getProperty(name)) systemProperty name, System.getProperty(name)
+            }
+        }
+    }
+    signingConfigs {
+        if (releaseKeystore) {
+            ownerRelease {
+                storeFile file(releaseKeystore)
+                storePassword releaseSigning.storePassword
+                keyAlias releaseSigning.keyAlias
+                keyPassword releaseSigning.keyPassword
+            }
+        }
+    }
+    buildTypes {
+        debug { applicationIdSuffix '.dev'; versionNameSuffix '-debug' }
+        release {
+            applicationIdSuffix '.debug'
+            if (releaseKeystore) signingConfig signingConfigs.ownerRelease
+            debuggable false
+            minifyEnabled false
+            proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'), 'proguard-rules.pro'
+        }
+    }
+}
+
+dependencies {
+    implementation 'androidx.webkit:webkit:1.14.0'
+    implementation 'com.squareup.okhttp3:okhttp:4.12.0'
+    // Secure DNS transport and parsing are implemented in Rust.
+    testImplementation 'junit:junit:4.13.2'
+    testImplementation 'org.robolectric:robolectric:4.14.1'
+}
+
+// Every APK includes the Rust core built from this source tree.
+def rustPython = System.getProperty('cinejoy.python', System.getProperty('os.name').toLowerCase().contains('windows') ? 'python' : 'python3')
+tasks.register('buildRust', Exec) {
+    workingDir rootProject.projectDir
+    commandLine rustPython, 'tools/build_rust.py'
+    inputs.files(fileTree('../native/src'), file('../native/Cargo.toml'), file('../native/Cargo.lock'), file('../rust-toolchain.toml'), file('../tools/build_rust.py'))
+    outputs.dir layout.buildDirectory.dir('generated/rustJniLibs')
+}
+tasks.register('buildRustHost', Exec) {
+    workingDir rootProject.projectDir
+    commandLine rustPython, 'tools/build_rust.py', '--host'
+}
+tasks.named('preBuild').configure { dependsOn 'buildRust' }
+tasks.withType(Test).configureEach {
+    dependsOn 'buildRustHost'
+    systemProperty 'cinejoy.rust.library', rootProject.file('native/target/release/' + System.mapLibraryName('cinejoy_core')).absolutePath
+}

@@ -1,0 +1,14 @@
+[
+  {
+    "relation": [
+      "delegate_permission/common.handle_all_urls"
+    ],
+    "target": {
+      "namespace": "android_app",
+      "package_name": "pk.cinejoy.hybrid.debug",
+      "sha256_cert_fingerprints": [
+        "54:AF:04:94:78:91:C6:24:04:92:F2:24:6A:17:D3:00:52:BD:BC:5E:B3:AA:40:D6:80:85:47:C6:E1:4D:5A:BD"
+      ]
+    }
+  }
+]

@@ -1,0 +1,1 @@
+<resources><style name="Theme.CineJoy" parent="Theme.CineJoy.Base"><item name="android:windowLayoutInDisplayCutoutMode">shortEdges</item></style></resources>

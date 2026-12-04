@@ -1,0 +1,33 @@
+#!/usr/bin/env python3
+"""Check actual APK contents, not just the source tree; AAPT can drop _app directories."""
+import hashlib,json,pathlib,sys,zipfile
+root=pathlib.Path(__file__).resolve().parents[1]
+path=pathlib.Path(sys.argv[1]) if len(sys.argv)>1 else root/'app/build/outputs/apk/debug/app-debug.apk'
+from verify_packaging import verify_packaging
+verify_packaging(path)
+snapshot=json.loads((root/'app/src/main/assets/site/snapshot.json').read_text())
+with zipfile.ZipFile(path) as apk:
+    assert apk.testzip() is None
+    for name,meta in snapshot['assets'].items():
+        assert hashlib.sha256(apk.read('assets/site'+name)).hexdigest()==meta['sha256'],name
+    for script in ('android-site.js','android-debug.js','android-subtitles.js','android-ready.js'):
+        assert apk.read('assets/'+script)==(root/'app/src/main/assets'/script).read_bytes()
+    dex=b''.join(apk.read(name) for name in apk.namelist() if name.endswith('.dex'))
+    # Catch a stale incremental DEX even when the new manifest/version was packaged.
+    for cls in ('AuthPolicy','AuthSession','BrowserLinks','AuthWindow','ReleaseAnnouncement','SubtitleBridge','SubtitlePolicy','LogCoalescer','AppNetwork','AppDnsResolver','LocalDnsProxy','NetworkUi','SiteBridge','PublicResources','PublicResourcePolicy','PopupPolicy','RustCore','StartupGate','StartupSplash','AppToolsPage','WinkingLogoView'):
+        assert ('Lpk/cinejoy/app/'+cls+';').encode() in dex,'Missing compiled class: '+cls
+    assert b'3.0.6-account-frontend' in dex
+    assert b'Lpk/cinejoy/app/FloatingMenu;' not in dex
+    assert b'This link needs a browser or another app.' not in dex
+    native=apk.read('lib/arm64-v8a/libcinejoy_core.so')
+    for endpoint in (b'https://dns.adguard-dns.com/dns-query',b'https://freedns.controld.com/p2',b'https://dns.quad9.net/dns-query'):
+        assert endpoint in native,'Missing resolver endpoint in Rust core'
+    assert b'Lpk/cinejoy/app/PipBridge;' not in dex
+    assert 'assets/android-pip.js' not in apk.namelist()
+    assert b'Subtitle ready' in dex and b'Repeated ' in dex
+    assert b'Finish sign-in' in dex and b'Use browser instead' in dex
+    assert b'Opening links' in dex and b'Rejected unmatched, expired or already used' in dex
+print(f'PASS: compiled auth/link handlers, APK ZIP integrity, adapter equality and all {len(snapshot["assets"])} packaged asset hashes')
+
+import subprocess
+subprocess.run([sys.executable,str(root/'tools/verify_native.py'),str(path)],check=True)

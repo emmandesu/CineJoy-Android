@@ -1,0 +1,19 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1040" height="252" viewBox="0 0 1040 252" role="img" aria-labelledby="title desc">
+  <title id="title">CineJoy for Android</title>
+  <desc id="desc">Warm charcoal banner with an acid green play mark and subtle film-frame details.</desc>
+  <defs>
+    <linearGradient id="surface" x2="1" y2="1"><stop stop-color="#191c16"/><stop offset="1" stop-color="#0b0d0a"/></linearGradient>
+    <pattern id="perfs" width="27" height="10" patternUnits="userSpaceOnUse"><rect width="14" height="5" rx="2" fill="#b9d09c" fill-opacity=".22"/></pattern>
+  </defs>
+  <rect x="1" y="1" width="1038" height="250" rx="26" fill="url(#surface)" stroke="#384031"/>
+  <path d="M44 213h952" stroke="#30382b"/>
+  <path d="M771 44h216v155H771zM801 68h156v106H801z" fill="none" stroke="#a2ff50" opacity=".13" stroke-width="2"/>
+  <path d="m851 87 58 33-58 34z" fill="#a2ff50" opacity=".15"/>
+  <rect x="772" y="44" width="216" height="10" fill="url(#perfs)"/>
+  <rect x="772" y="192" width="216" height="10" fill="url(#perfs)"/>
+  <rect x="51" y="64" width="96" height="96" rx="26" fill="#a2ff50"/>
+  <path d="m88 90 37 22-37 22z" fill="#11150c"/>
+  <text x="173" y="123" fill="#f8faf6" font-family="system-ui,sans-serif" font-size="62" font-weight="750" letter-spacing="-2">CineJoy Android</text>
+  <text x="177" y="158" fill="#b6c4ab" font-family="system-ui,sans-serif" font-size="19">Independent Android client with a Rust core</text>
+  <text x="54" y="237" fill="#a6b09d" font-family="system-ui,sans-serif" font-size="12" letter-spacing="2">MADE BY EMFLO</text>
+</svg>
