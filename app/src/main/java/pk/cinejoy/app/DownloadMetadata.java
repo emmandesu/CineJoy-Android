@@ -27,8 +27,7 @@ final class DownloadMetadata {
     static DownloadMetadata fromPage(JSONObject data, String pageUrl) {
         if (data == null || !NavigationPolicy.trusted(pageUrl)) return null;
         String path = Uri.parse(pageUrl).getEncodedPath();
-        if (path == null || !path.matches("/(?:watch/)?movie/[0-9]+(?:-[^/]+)?/?")
-                || !path.equals(data.optString("path"))) return null;
+        if (path == null || !path.equals(data.optString("path"))) return null;
         return read(data);
     }
 
@@ -39,7 +38,7 @@ final class DownloadMetadata {
 
     String pageUrl() {
         String path = data.optString("path");
-        return path.matches("/(?:watch/)?movie/[0-9]+(?:-[^/?#]+)?/?") ? "https://cinejoy.pk" + path : null;
+        return path.matches("/(?!/)[^\\\\?#\\p{Cntrl}]*") ? "https://cinejoy.pk" + path : null;
     }
 
     String json() { return data.toString(); }

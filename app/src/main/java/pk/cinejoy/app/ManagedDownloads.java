@@ -10,6 +10,7 @@ import android.os.Environment;
 import android.os.ParcelFileDescriptor;
 import android.os.PowerManager;
 import android.provider.MediaStore;
+import android.provider.OpenableColumns;
 import androidx.core.content.FileProvider;
 import java.io.EOFException;
 import java.io.File;
@@ -19,9 +20,11 @@ import java.io.InputStream;
 import java.net.Proxy;
 import java.util.ArrayList;
 import java.util.Comparator;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.concurrent.TimeUnit;
 import okhttp3.Call;
 import okhttp3.CookieJar;
@@ -47,9 +50,9 @@ final class ManagedDownloads {
 
     static final class Job {
         final long id;
-        final String name;
-        final Uri uri;
-        final String mime;
+        volatile String name;
+        volatile Uri uri;
+        volatile String mime;
         String agent;
         String referrer;
         final DownloadMetadata movie;
@@ -84,6 +87,7 @@ final class ManagedDownloads {
     private final Context context;
     private final SharedPreferences preferences;
     private final Map<Long, Job> jobs = new LinkedHashMap<>();
+    private final Set<Long> repairs = new HashSet<>();
 
     private ManagedDownloads(Context context) {
         this.context = context;
@@ -105,6 +109,7 @@ final class ManagedDownloads {
                 job.retries = saved.optInt("retries");
                 job.retryAt = saved.optLong("retryAt");
                 job.notified = saved.optBoolean("notified");
+                if (Build.VERSION.SDK_INT < 29) recoverLegacyName(job);
                 jobs.put(job.id, job);
             } catch (JSONException | IllegalArgumentException | ClassCastException invalid) {
                 DebugLog.get(context).record("WARN", "download-state", "A saved transfer record could not be read");
@@ -367,17 +372,94 @@ final class ManagedDownloads {
     }
 
     private void complete(Job job) throws IOException {
+        DownloadMedia media = DownloadMedia.read(context.getContentResolver(), job.uri);
         if (Build.VERSION.SDK_INT >= 29) {
-            ContentValues values = new ContentValues();
-            values.put(MediaStore.Downloads.IS_PENDING, 0);
-            if (context.getContentResolver().update(job.uri, values, null, null) != 1) {
-                throw new IOException("Could not publish download");
+            if (media == null || !updateMediaStore(job, media.filename(job.name), media.mime, true)) {
+                ContentValues values = new ContentValues();
+                values.put(MediaStore.Downloads.IS_PENDING, 0);
+                if (context.getContentResolver().update(job.uri, values, null, null) != 1) {
+                    throw new IOException("Could not publish download");
+                }
             }
+        } else if (media != null) {
+            renameLegacy(job, media.filename(job.name));
         }
+        if (media != null) job.mime = media.mime;
         job.state = DownloadManager.STATUS_SUCCESSFUL;
         job.reason = 0;
         job.total = job.bytes;
         job.url = "";
+    }
+
+    synchronized void repairCompleted(Job job, DownloadMedia media) {
+        if (media == null || job.state != DownloadManager.STATUS_SUCCESSFUL
+                || !repairs.add(job.id)) return;
+        renameFile(job, media.filename(job.name), media.mime);
+        job.mime = media.mime;
+        save(job, false);
+    }
+
+    synchronized void rename(long id, String name, String mime) {
+        Job job = jobs.get(id);
+        if (job != null && job.state == DownloadManager.STATUS_SUCCESSFUL && renameFile(job, name, mime)) {
+            save(job, false);
+        }
+    }
+
+    private boolean renameFile(Job job, String name, String mime) {
+        return Build.VERSION.SDK_INT >= 29 ? updateMediaStore(job, name, mime, false) : renameLegacy(job, name);
+    }
+
+    private File legacyDirectory(long id) {
+        File folder = context.getExternalFilesDir(Environment.DIRECTORY_DOWNLOADS);
+        return folder == null ? null : new File(folder, Long.toString(-id));
+    }
+
+    private void recoverLegacyName(Job job) {
+        File folder = legacyDirectory(job.id);
+        if (folder == null || new File(folder, job.name).isFile()) return;
+        File[] files = folder.listFiles(File::isFile);
+        if (files != null && files.length == 1) {
+            job.uri = legacyUri(files[0]);
+            job.name = files[0].getName();
+        }
+    }
+
+    private boolean renameLegacy(Job job, String name) {
+        if (name.equals(job.name)) return true;
+        File folder = legacyDirectory(job.id);
+        if (folder == null || !new File(name).getName().equals(name)) return false;
+        File target = new File(folder, name);
+        if (target.exists() || !new File(folder, job.name).renameTo(target)) return false;
+        job.uri = legacyUri(target);
+        job.name = name;
+        return true;
+    }
+
+    private Uri legacyUri(File file) {
+        return FileProvider.getUriForFile(context, context.getPackageName() + ".apk-updates", file);
+    }
+
+    @androidx.annotation.RequiresApi(29)
+    private boolean updateMediaStore(Job job, String name, String mime, boolean publish) {
+        try {
+            ContentValues values = new ContentValues();
+            if (!name.equals(job.name)) values.put(MediaStore.Downloads.DISPLAY_NAME, name);
+            if (mime != null && !mime.equals(job.mime)) values.put(MediaStore.Downloads.MIME_TYPE, mime);
+            if (publish) values.put(MediaStore.Downloads.IS_PENDING, 0);
+            if (values.size() == 0) return true;
+            if (context.getContentResolver().update(job.uri, values, null, null) != 1) return false;
+            job.name = name;
+            if (mime != null) job.mime = mime;
+            try (android.database.Cursor rows = context.getContentResolver().query(job.uri,
+                    new String[]{OpenableColumns.DISPLAY_NAME}, null, null, null)) {
+                if (rows != null && rows.moveToFirst() && rows.getString(0) != null) job.name = rows.getString(0);
+            }
+            return true;
+        } catch (RuntimeException unavailable) {
+            DebugLog.get(context).record("WARN", "download-state", "Storage provider did not accept the filename update");
+            return false;
+        }
     }
 
     private Uri createFile(String name, String mime, long id) throws IOException {
@@ -391,13 +473,12 @@ final class ManagedDownloads {
             if (uri == null) throw new IOException("Download storage unavailable");
             return uri;
         }
-        File folder = context.getExternalFilesDir(Environment.DIRECTORY_DOWNLOADS);
-        if (folder == null) throw new IOException("Download storage unavailable");
-        File directory = new File(folder, Long.toString(-id));
+        File directory = legacyDirectory(id);
+        if (directory == null) throw new IOException("Download storage unavailable");
         if (!directory.mkdirs()) throw new IOException("Could not prepare download folder");
         File file = new File(directory, name);
         if (!file.createNewFile()) throw new IOException("Could not prepare download file");
-        return FileProvider.getUriForFile(context, context.getPackageName() + ".apk-updates", file);
+        return legacyUri(file);
     }
 
     private void remove(Job job) {

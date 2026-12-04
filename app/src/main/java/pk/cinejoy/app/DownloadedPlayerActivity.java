@@ -30,6 +30,7 @@ import androidx.media3.common.Player;
 import androidx.media3.common.util.UnstableApi;
 import androidx.media3.datasource.ContentDataSource;
 import androidx.media3.exoplayer.ExoPlayer;
+import androidx.media3.exoplayer.DefaultRenderersFactory;
 import androidx.media3.exoplayer.source.ProgressiveMediaSource;
 import androidx.media3.ui.PlayerView;
 import java.util.Locale;
@@ -80,7 +81,7 @@ public final class DownloadedPlayerActivity extends Activity {
         file = getIntent().getData();
         title = getIntent().getStringExtra(TITLE);
         mime = getIntent().getStringExtra(MIME);
-        if (!localContent(file) || title == null || !DownloadLibrary.isMedia(title, mime)) {
+        if (!localContent(file) || title == null) {
             finish();
             return;
         }
@@ -128,7 +129,8 @@ public final class DownloadedPlayerActivity extends Activity {
         // A ContentDataSource accepts Android content URIs. This player has no HTTP data source
         // and uses only the progressive extractors for local files.
         ProgressiveMediaSource.Factory files = new ProgressiveMediaSource.Factory(() -> new ContentDataSource(this));
-        player = new ExoPlayer.Builder(this).setMediaSourceFactory(files).build();
+        DefaultRenderersFactory renderers = new DefaultRenderersFactory(this).setEnableDecoderFallback(true);
+        player = new ExoPlayer.Builder(this, renderers).setMediaSourceFactory(files).build();
         player.setAudioAttributes(new AudioAttributes.Builder().setUsage(C.USAGE_MEDIA)
                 .setContentType(C.AUDIO_CONTENT_TYPE_MOVIE).build(), true);
         player.setHandleAudioBecomingNoisy(true);
@@ -146,7 +148,7 @@ public final class DownloadedPlayerActivity extends Activity {
             }
         });
         playerView.setPlayer(player);
-        player.setMediaItem(MediaItem.fromUri(file), position);
+        player.setMediaItem(new MediaItem.Builder().setUri(file).setMimeType(mime).build(), position);
         player.prepare();
         player.setPlayWhenReady(playing);
     }

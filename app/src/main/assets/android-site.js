@@ -16,7 +16,8 @@
       }
     });
   }
-  const movieId=path=>/^\/(?:watch\/)?movie\/([0-9]+)(?:-[^/]+)?\/?$/.exec(path)?.[1];
+  const movieId=path=>/^\/(?:watch\/)?movies?\/([0-9]+)(?:-[^/]+)?\/?$/.exec(path)?.[1];
+  const titleRoute=path=>/^\/(?:watch\/)?(?:movies?|tv|series)\/[^/]+/.test(path);
   const clean=(value,max)=>typeof value==='string'?value.replace(/\s+/g,' ').trim().slice(0,max):'';
   const posterPath=value=>/^\/[a-zA-Z0-9_-]+\.(?:jpe?g|png|webp)$/i.test(value||'')?value:'';
   let movie;
@@ -43,16 +44,40 @@
     }catch(_){}
     return pending;
   };
-  function movieMetadata(){
+  function downloadSheetTitle(target){
+    const selector='h1,h2,h3,h4,h5,h6,[role="heading"],p,span,div';
+    const title=element=>{
+      if(element.closest('[hidden],[aria-hidden="true"]'))return '';
+      const style=getComputedStyle(element);
+      if(style.display==='none'||style.visibility==='hidden'||
+          document.documentElement.getClientRects().length&&!element.getClientRects().length)return '';
+      return /^Downloads for (.+)$/i.exec(clean(element.textContent,194))?.[1]||'';
+    };
+    const dialog=target?.closest('dialog,[role="dialog"],[aria-modal="true"]');
+    const scope=dialog||document;
+    const matches=new Set();
+    for(const element of scope.querySelectorAll(selector)){
+      if(element.matches('div,span')&&element.childElementCount)continue;
+      const value=title(element);
+      if(value)matches.add(value);
+    }
+    return matches.size===1?[...matches][0]:'';
+  }
+  function movieMetadata(target){
     const path=location.pathname,id=movieId(path);
-    if(!id)return undefined;
-    if(movie&&movieId(movie.path)===id)return {...movie,path};
+    const selected=downloadSheetTitle(target);
+    if(!titleRoute(path)&&!selected)return undefined;
+    if(id&&movie&&movieId(movie.path)===id&&(!selected||selected===movie.title))return {...movie,path};
     const canonical=document.querySelector('link[rel="canonical"]');
-    if(!canonical||movieId(new URL(canonical.href).pathname)!==id)return undefined;
-    const displayed=document.querySelector('meta[property="og:title"]')?.content||document.title;
-    const title=clean(displayed.replace(/\s*[|–—-]\s*(?:Watch Free(?: on)?\s*(?:\|\s*)?)?Cinejoy\s*$/i,'')
+    const canonicalPath=canonical?new URL(canonical.href).pathname:'';
+    const samePage=canonicalPath===path||!!id&&movieId(canonicalPath)===id;
+    const displayed=(samePage&&document.querySelector('meta[property="og:title"]')?.content)||document.title;
+    const pageTitle=clean(displayed.replace(/\s*[|–—-]\s*(?:Watch Free(?: on)?\s*(?:\|\s*)?)?Cinejoy\s*$/i,'')
       .replace(/\s*\(\d{4}\)\s*$/,''),180);
-    if(!title||/^cinejoy$/i.test(title))return undefined;
+    const title=selected||((samePage||titleRoute(path))&&!/^cinejoy$/i.test(pageTitle)?pageTitle:'');
+    if(!title)return undefined;
+    const matchesPage=titleRoute(path)&&(!selected||selected.toLowerCase()===pageTitle.toLowerCase());
+    if(!matchesPage)return {path,title,summary:'',durationMinutes:0,poster:''};
     const overview=document.querySelector('p.leading-relaxed.line-clamp-3, p.leading-relaxed.text-white\\/70');
     const runtime=[...document.querySelectorAll('span,dt')].find(e=>e.textContent.trim()==='Runtime');
     const time=/^(?:(\d+)\s*h\s*)?(?:(\d+)\s*m)?/.exec(runtime?.nextElementSibling?.textContent?.trim()||'');
@@ -75,7 +100,7 @@
     if(!button?.hasAttribute('data-emflo-menu-downloads')&&
         ((button&&(downloadLabel(button)||button.querySelector('svg.lucide-download')))||explicit)){
       downloadUntil=Date.now()+2500;
-      downloadMovie=movieMetadata();
+      downloadMovie=movieMetadata(button||a);
       send({type:'download-intent',movie:downloadMovie});
     }
     if(explicit){const url=https(a.href);if(url){event.preventDefault();event.stopImmediatePropagation();

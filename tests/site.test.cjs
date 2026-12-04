@@ -138,3 +138,27 @@ test('native attachments can recover movie details after the gesture window has 
    assert.equal(f.w.__cinejoyDownloadMovie(),undefined);
  }finally{f.close();}
 });
+
+test('the download panel supplies the selected title even without a numeric movie route or page metadata',()=>{
+ const f=fixture('https://cinejoy.pk/movie/the-shining');
+ try{
+   const doc=f.w.document;
+   doc.title='Cinejoy';
+   doc.body.insertAdjacentHTML('beforeend','<section role="dialog"><h2>Downloads for The Shining</h2><button aria-label="Download 1080p Remastered">Download</button></section>');
+   f.click(doc.querySelector('[aria-label="Download 1080p Remastered"]'));
+   f.w.open('https://provider.example/r/123');
+   const result=f.messages.find(x=>x.type==='download');
+   assert.equal(result.url,'https://provider.example/r/123');
+   assert.deepEqual(result.movie,{path:'/movie/the-shining',title:'The Shining',summary:'',durationMinutes:0,poster:''});
+ }finally{f.close();}
+});
+
+test('a hidden download panel does not replace the active panel title',()=>{
+ const f=fixture('https://cinejoy.pk/');
+ try{
+   f.w.document.body.insertAdjacentHTML('beforeend','<section hidden><h2>Downloads for An Older Movie</h2></section><div><div>Downloads for The Shining</div><button aria-label="Download file">Download</button></div>');
+   f.click(f.w.document.querySelector('[aria-label="Download file"]'));
+   f.w.open('https://provider.example/file');
+   assert.equal(f.messages.find(x=>x.type==='download').movie.title,'The Shining');
+ }finally{f.close();}
+});

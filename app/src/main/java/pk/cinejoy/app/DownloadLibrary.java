@@ -62,12 +62,19 @@ final class DownloadLibrary {
         final long durationMs;
         final DownloadMetadata movie;
         final Bitmap cover;
+        final DownloadMedia media;
 
         Entry(long id, Uri uri, String title, String mime, int status, int reason,
               long bytes, long size, long durationMs, DownloadMetadata movie, Bitmap cover) {
+            this(id, uri, title, mime, status, reason, bytes, size, durationMs, movie, cover, null, null);
+        }
+
+        Entry(long id, Uri uri, String title, String mime, int status, int reason,
+              long bytes, long size, long durationMs, DownloadMetadata movie, Bitmap cover,
+              DownloadMedia media, String label) {
             this.id = id;
             this.uri = uri;
-            this.title = movie == null ? title : movie.title;
+            this.title = label != null ? label : movie != null ? movie.title : title;
             filename = title;
             this.mime = mime;
             this.status = status;
@@ -77,11 +84,12 @@ final class DownloadLibrary {
             this.durationMs = movie != null && movie.durationMs > 0 ? movie.durationMs : durationMs;
             this.movie = movie;
             this.cover = cover;
+            this.media = media;
         }
 
         boolean complete() { return status == DownloadManager.STATUS_SUCCESSFUL; }
         boolean failed() { return status == DownloadManager.STATUS_FAILED; }
-        boolean playable() { return complete() && uri != null && isMedia(title, mime); }
+        boolean playable() { return complete() && uri != null && (media != null || isMedia(filename, mime)); }
 
         @Override public boolean equals(Object other) {
             if (!(other instanceof Entry)) return false;
@@ -89,6 +97,7 @@ final class DownloadLibrary {
             return id == entry.id && status == entry.status && reason == entry.reason
                     && bytes == entry.bytes && size == entry.size && durationMs == entry.durationMs
                     && title.equals(entry.title) && Objects.equals(mime, entry.mime)
+                    && media == entry.media
                     && (cover == null) == (entry.cover == null)
                     && Objects.equals(uri, entry.uri);
         }
@@ -103,11 +112,15 @@ final class DownloadLibrary {
         final long durationMs;
         final long modified;
         final String mime;
-        Metadata(long size, long durationMs, long modified, String mime) {
+        final DownloadMedia media;
+        final String embeddedTitle;
+        Metadata(long size, long durationMs, long modified, String mime, DownloadMedia media, String embeddedTitle) {
             this.size = size;
             this.durationMs = durationMs;
             this.modified = modified;
             this.mime = mime;
+            this.media = media;
+            this.embeddedTitle = embeddedTitle;
         }
     }
 
@@ -134,20 +147,22 @@ final class DownloadLibrary {
                         if (uri == null) continue;
                         long modified = number(cursor, DownloadManager.COLUMN_LAST_MODIFIED_TIMESTAMP);
                         Metadata info = fileMetadata(uri, title, mime, size >= 0 ? size : bytes, modified, movie);
-                        if (info != null) entries.add(new Entry(id, uri, title, info.mime, status, reason,
-                                bytes, info.size, info.durationMs, movie, cover));
+                        if (info != null) entries.add(completedEntry(id, uri, title, bytes, info, movie, cover));
                     } else {
                         entries.add(new Entry(id, null, title, mime, status, reason, bytes, size, -1, movie, cover));
                     }
                 }
             }
         }
-        for (ManagedDownloads.Job job : ManagedDownloads.get(context).entries()) {
+        ManagedDownloads managed = ManagedDownloads.get(context);
+        for (ManagedDownloads.Job job : managed.entries()) {
             Bitmap cover = job.movie == null ? null : cover(job.id);
             if (job.state == DownloadManager.STATUS_SUCCESSFUL) {
                 Metadata info = fileMetadata(job.uri, job.name, job.mime, job.total, 0, job.movie);
-                if (info != null) entries.add(new Entry(job.id, job.uri, job.name, info.mime, job.state,
-                        0, info.size, info.size, info.durationMs, job.movie, cover));
+                if (info != null) {
+                    managed.repairCompleted(job, info.media);
+                    entries.add(completedEntry(job.id, job.uri, job.name, info.size, info, job.movie, cover));
+                }
             } else {
                 entries.add(new Entry(job.id, null, job.name, job.mime, job.state, job.reason,
                         job.bytes, job.total, -1, job.movie, cover));
@@ -181,10 +196,36 @@ final class DownloadLibrary {
             }
             String mime = resolver.getType(uri);
             Metadata info = fileMetadata(uri, title, mime, size, 0, null);
-            return info == null ? null : new Entry(0, uri, title, mime, DownloadManager.STATUS_SUCCESSFUL,
-                    0, info.size, info.size, info.durationMs, null, null);
+            return info == null ? null : completedEntry(0, uri, title, info.size, info, null, null);
         } catch (RuntimeException e) {
             return null;
+        }
+    }
+
+    private Entry completedEntry(long id, Uri uri, String filename, long bytes, Metadata info,
+                                 DownloadMetadata movie, Bitmap cover) {
+        String label = preferences.getString(titleKey(id, uri), "");
+        if (label.isEmpty()) {
+            if (movie != null) label = movie.title;
+            else if (!info.embeddedTitle.isEmpty()) {
+                label = info.embeddedTitle;
+                preferences.edit().putString(titleKey(id, uri), label).apply();
+            } else label = info.media == null ? filename : info.media.filename(filename);
+        }
+        return new Entry(id, uri, filename, info.mime, DownloadManager.STATUS_SUCCESSFUL, 0,
+                bytes, info.size, info.durationMs, movie, cover, info.media, label);
+    }
+
+    private static String titleKey(long id, Uri uri) {
+        return "title-" + (id == 0 ? uri.toString() : Long.toString(id));
+    }
+
+    void rename(Entry entry, String title) {
+        preferences.edit().putString(titleKey(entry.id, entry.uri), title).apply();
+        if (entry.id < 0) {
+            String suffix = entry.filename.substring(DownloadMedia.stem(entry.filename).length());
+            String name = entry.media == null ? DownloadMedia.stem(title) + suffix : entry.media.filename(title);
+            ManagedDownloads.get(context).rename(entry.id, DownloadPolicy.filename(name), entry.mime);
         }
     }
 
@@ -260,8 +301,12 @@ final class DownloadLibrary {
             Metadata known = metadata.get(uri);
             if (known != null && known.size == size && known.modified == modified) return known;
             long duration = -1;
-            boolean knownMedia = isMedia(title, mime);
-            if (knownMedia || movie != null && (mime == null || "application/octet-stream".equals(mime))) {
+            String embeddedTitle = "";
+            DownloadMedia media = DownloadMedia.read(context.getContentResolver(), uri);
+            if (media != null) mime = media.mime;
+            boolean knownMedia = media != null || isMedia(title, mime);
+            boolean genericName = title.toLowerCase(Locale.ROOT).matches(".*\\.(bin|dat|download)$");
+            if (knownMedia || mime == null || mime.isEmpty() || "application/octet-stream".equals(mime) || genericName) {
                 if (knownMedia && !isMedia("", mime)) {
                     String extension = MimeTypeMap.getFileExtensionFromUrl(Uri.encode(title));
                     String inferred = MimeTypeMap.getSingleton().getMimeTypeFromExtension(extension.toLowerCase(Locale.ROOT));
@@ -273,14 +318,19 @@ final class DownloadLibrary {
                     String value = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION);
                     if (value != null) duration = Long.parseLong(value);
                     String detected = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_MIMETYPE);
-                    if (isMedia("", detected)) mime = detected;
+                    if (media == null && isMedia("", detected)) mime = detected;
+                    if (movie == null && genericName) {
+                        String valueTitle = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_TITLE);
+                        if (valueTitle != null) embeddedTitle = valueTitle.replaceAll("[\\p{Cntrl}\\p{Cf}]", " ").trim();
+                        if (embeddedTitle.length() > 180) embeddedTitle = "";
+                    }
                 } catch (RuntimeException unsupported) {
                     // Another player may still be able to open a file without metadata.
                 } finally {
                     try { retriever.release(); } catch (IOException | RuntimeException ignored) { }
                 }
             }
-            Metadata info = new Metadata(size, duration, modified, mime);
+            Metadata info = new Metadata(size, duration, modified, mime, media, embeddedTitle);
             metadata.put(uri, info);
             return info;
         } catch (IOException | RuntimeException unavailable) {

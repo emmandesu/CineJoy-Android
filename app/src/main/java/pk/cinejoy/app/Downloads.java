@@ -588,7 +588,8 @@ final class Downloads {
     }
 
     private String fileDetails(DownloadLibrary.Entry entry) {
-        return size(entry.size) + (entry.playable() || entry.durationMs >= 0
+        String format = entry.media == null ? "" : " · " + entry.media.extension.toUpperCase(Locale.ROOT);
+        return size(entry.size) + format + (entry.playable() || entry.durationMs >= 0
                 ? " · " + runtime(entry) : "");
     }
 
@@ -746,7 +747,9 @@ final class Downloads {
 
     private void chooseFile(DownloadLibrary.Entry entry) {
         boolean hasDetails = entry.movie != null && (entry.cover != null || !entry.movie.summary.isEmpty());
-        if (!entry.playable() && !hasDetails) {
+        boolean generic = entry.filename.toLowerCase(Locale.ROOT).matches(".*\\.(bin|dat|download)$");
+        boolean canTryPlayback = entry.playable() || generic || hasDetails;
+        if (!canTryPlayback) {
             DownloadedPlayerActivity.openExternal(activity, entry.uri, entry.title, entry.mime);
             return;
         }
@@ -759,19 +762,55 @@ final class Downloads {
             content.addView(mediaHeader(entry, fileDetails(entry), 0));
             GlassUi.gap(content, 16);
         }
-        if (entry.playable()) {
-            content.addView(GlassUi.pillAction(activity, "play", "Play in CineJoy", true, () -> {
-                choice.dismiss();
-                DownloadedPlayerActivity.open(activity, entry.uri, entry.title, entry.mime);
-            }), new LinearLayout.LayoutParams(-1, -2));
-            GlassUi.gap(content, 10);
-        }
+        content.addView(GlassUi.pillAction(activity, "play", entry.playable() ? "Play in CineJoy" : "Try in CineJoy", true, () -> {
+            choice.dismiss();
+            DownloadedPlayerActivity.open(activity, entry.uri, entry.title, entry.mime);
+        }), new LinearLayout.LayoutParams(-1, -2));
+        GlassUi.gap(content, 10);
         content.addView(GlassUi.pillAction(activity, "external", entry.playable() ? "Play in external player" : "Open file",
-                !entry.playable(), () -> {
+                false, () -> {
             choice.dismiss();
             DownloadedPlayerActivity.openExternal(activity, entry.uri, entry.title, entry.mime);
         }), new LinearLayout.LayoutParams(-1, -2));
+        GlassUi.gap(content, 10);
+        content.addView(GlassUi.pillAction(activity, "sliders", "Rename download", false, () -> {
+            choice.dismiss();
+            rename(entry);
+        }), new LinearLayout.LayoutParams(-1, -2));
         choice.show();
+    }
+
+    private void rename(DownloadLibrary.Entry entry) {
+        Dialog form = GlassUi.sheet(activity, "Rename download", null);
+        playbackChoice = form;
+        LinearLayout content = GlassUi.content(form);
+        EditText title = new EditText(activity);
+        title.setSingleLine();
+        title.setTextColor(GlassUi.WHITE);
+        title.setHintTextColor(GlassUi.MUTED);
+        title.setHint("Movie or episode title");
+        title.setContentDescription("New download title");
+        title.setFilters(new android.text.InputFilter[]{new android.text.InputFilter.LengthFilter(180)});
+        title.setText(entry.movie == null ? DownloadMedia.stem(entry.title) : entry.title);
+        int pad = GlassUi.dp(activity, 14);
+        title.setPadding(pad, pad, pad, pad);
+        title.setBackground(GlassUi.surface(activity, 16, false));
+        content.addView(title, new LinearLayout.LayoutParams(-1, -2));
+        GlassUi.gap(content, 12);
+        content.addView(GlassUi.pillAction(activity, "check", "Save title", true, () -> {
+            String value = title.getText().toString().trim();
+            if (value.isEmpty()) {
+                title.setError("Enter a title");
+                return;
+            }
+            form.dismiss();
+            libraryWorker.execute(() -> library.rename(entry, value));
+        }), new LinearLayout.LayoutParams(-1, -2));
+        form.show();
+        title.requestFocus();
+        form.getWindow().setSoftInputMode(android.view.WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE
+                | android.view.WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_VISIBLE);
+        title.selectAll();
     }
 
     static String size(long bytes) {

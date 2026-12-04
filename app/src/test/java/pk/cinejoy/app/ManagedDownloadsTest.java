@@ -2,8 +2,9 @@ package pk.cinejoy.app;
 
 import android.app.DownloadManager;
 import android.content.Context;
+import java.io.ByteArrayOutputStream;
 import java.io.InputStream;
-import java.nio.charset.StandardCharsets;
+import java.util.Arrays;
 import okhttp3.MediaType;
 import okhttp3.OkHttpClient;
 import okhttp3.Protocol;
@@ -22,15 +23,17 @@ import static org.junit.Assert.*;
 @RunWith(RobolectricTestRunner.class)
 @Config(sdk = 28)
 public final class ManagedDownloadsTest {
-    @Test public void reconnectKeepsThePartialAndAppendsOnlyAVerifiedRange() throws Exception {
+    @Test public void resumedGenericDownloadKeepsItsBytesAndOpensAsDetectedMedia() throws Exception {
         Context app = RuntimeEnvironment.getApplication();
         ManagedDownloads downloads = ManagedDownloads.get(app);
-        ManagedDownloads.Job job = downloads.enqueue("https://files.example/movie.mp4", "Sample.mp4",
-                "CineJoy test", "video/mp4", "https://cinejoy.pk/", null);
+        byte[] movie = okio.ByteString.decodeHex(DownloadMediaTest.MATROSKA).toByteArray();
+        byte[] partial = Arrays.copyOf(movie, 5);
+        ManagedDownloads.Job job = downloads.enqueue("https://files.example/movie", "The Shining.bin",
+                "CineJoy test", "application/octet-stream", "https://cinejoy.pk/", null);
         assertSame(job, downloads.claim());
         downloads.transfer(job, new OkHttpClient.Builder().addInterceptor(chain ->
-                response(chain.request(), 200, "01234", 10).build()).build());
-        assertEquals(5, job.bytes);
+                response(chain.request(), 200, partial, movie.length).build()).build());
+        assertEquals(partial.length, job.bytes);
         assertEquals(DownloadManager.STATUS_PENDING, job.state);
 
         downloads.pause(job.id);
@@ -40,34 +43,46 @@ public final class ManagedDownloadsTest {
         downloads.transfer(job, new OkHttpClient.Builder().addInterceptor(chain -> {
             assertEquals("bytes=5-", chain.request().header("Range"));
             assertEquals("\"same-file\"", chain.request().header("If-Range"));
-            return response(chain.request(), 200, "0123456789", 10).build();
+            return response(chain.request(), 200, movie, movie.length).build();
         }).build());
         assertEquals(DownloadManager.ERROR_CANNOT_RESUME, job.reason);
-        assertEquals("01234", contents(app, job));
+        assertArrayEquals(partial, contents(app, job));
 
         assertTrue(downloads.resume(job.id, false));
         assertSame(job, downloads.claim());
+        byte[] remainder = Arrays.copyOfRange(movie, partial.length, movie.length);
         downloads.transfer(job, new OkHttpClient.Builder().addInterceptor(chain ->
-                response(chain.request(), 206, "56789", 5).header("Content-Range", "bytes 5-9/10").build()).build());
+                response(chain.request(), 206, remainder, remainder.length)
+                        .header("Content-Range", "bytes 5-" + (movie.length - 1) + "/" + movie.length).build()).build());
         assertEquals(DownloadManager.STATUS_SUCCESSFUL, job.state);
-        assertEquals("0123456789", contents(app, job));
+        assertArrayEquals(movie, contents(app, job));
+        assertEquals("The Shining.mkv", job.name);
+        assertEquals("video/x-matroska", job.mime);
+
+        DownloadLibrary library = new DownloadLibrary(app, (DownloadManager) app.getSystemService(Context.DOWNLOAD_SERVICE));
+        DownloadLibrary.Entry file = library.selectedFile(job.uri);
+        assertNotNull(file);
+        assertTrue(file.playable());
+        assertEquals(DownloadMedia.MKV, file.media);
+        assertEquals("The Shining.mkv", file.title);
     }
 
-    private static Response.Builder response(Request request, int code, String data, long size) {
+    private static Response.Builder response(Request request, int code, byte[] data, long size) {
         return new Response.Builder().request(request).protocol(Protocol.HTTP_1_1).code(code)
                 .message("Fixture").header("ETag", "\"same-file\"").body(new ResponseBody() {
-                    private final Buffer bytes = new Buffer().writeUtf8(data);
-                    @Override public MediaType contentType() { return MediaType.get("video/mp4"); }
+                    private final Buffer bytes = new Buffer().write(data);
+                    @Override public MediaType contentType() { return MediaType.get("application/octet-stream"); }
                     @Override public long contentLength() { return size; }
                     @Override public BufferedSource source() { return bytes; }
                 });
     }
 
-    private static String contents(Context app, ManagedDownloads.Job job) throws Exception {
-        try (InputStream in = app.getContentResolver().openInputStream(job.uri)) {
-            byte[] data = new byte[10];
-            int length = in.read(data);
-            return new String(data, 0, length, StandardCharsets.UTF_8);
+    private static byte[] contents(Context app, ManagedDownloads.Job job) throws Exception {
+        try (InputStream in = app.getContentResolver().openInputStream(job.uri);
+             ByteArrayOutputStream out = new ByteArrayOutputStream()) {
+            byte[] buffer = new byte[32];
+            for (int count; (count = in.read(buffer)) != -1; ) out.write(buffer, 0, count);
+            return out.toByteArray();
         }
     }
 }
