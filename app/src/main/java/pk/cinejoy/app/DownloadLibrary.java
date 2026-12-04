@@ -343,6 +343,7 @@ final class DownloadLibrary {
         }
         preferences.edit().remove(titleKey(entry.id, uri)).apply();
         if (entry.id != 0) removeMovie(entry.id);
+        new PlaybackProgress(context).save(entry.id, uri, 0, true);
         metadata.remove(uri);
         return true;
     }

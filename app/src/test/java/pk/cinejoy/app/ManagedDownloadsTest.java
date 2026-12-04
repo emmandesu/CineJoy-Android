@@ -87,9 +87,13 @@ public final class ManagedDownloadsTest {
         assertTrue(updated.playable());
 
         android.net.Uri savedUri = job.uri;
+        PlaybackProgress history = new PlaybackProgress(app);
+        history.save(updated.id, savedUri, 17_000, false);
         assertFalse(library.removeSaved(updated, false));
+        assertEquals(17_000, history.position(updated.id, savedUri));
         assertArrayEquals(movie, contents(app, job));
         assertTrue(library.removeSaved(updated, true));
+        assertEquals(0, history.position(updated.id, savedUri));
         assertTrue(library.entries().isEmpty());
         assertThrows(java.io.FileNotFoundException.class,
                 () -> app.getContentResolver().openInputStream(savedUri));

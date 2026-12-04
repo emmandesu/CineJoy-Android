@@ -39,6 +39,7 @@ final class Downloads {
     private final Map<Long,Integer> loggedStates=new HashMap<>();
     private final DownloadManager manager;
     private final DownloadLibrary library;
+    private final PlaybackProgress progress;
     private final ManagedDownloads managed;
     private long relinkId;
     private final OkHttpClient artwork;
@@ -48,6 +49,7 @@ final class Downloads {
     private final ExecutorService libraryWorker=Executors.newSingleThreadExecutor();
     private Dialog dialog;
     private LibraryPage libraryPage;
+    private PopupWindow filesMenu;
     private DownloadMetadata pageMovie;
     private Dialog playbackChoice;
     private Dialog linkDialog;
@@ -69,6 +71,7 @@ final class Downloads {
         this.resolveMovie = resolveMovie;
         manager = (DownloadManager) activity.getSystemService(Context.DOWNLOAD_SERVICE);
         library = new DownloadLibrary(activity.getApplicationContext(), manager);
+        progress = new PlaybackProgress(activity);
         managed = ManagedDownloads.get(activity);
         artwork = new OkHttpClient.Builder().dns(network.dns()).proxy(Proxy.NO_PROXY)
                 .followRedirects(false).followSslRedirects(false).callTimeout(10, TimeUnit.SECONDS).build();
@@ -496,7 +499,9 @@ final class Downloads {
         page.setBackground(GlassUi.backdrop());
         Dialog screen = GlassUi.fullPage(activity, page);
         dialog = screen;
-        page.addView(GlassUi.pageHeader(activity, "Downloads", "download", screen::dismiss));
+        View menuButton = GlassUi.iconButton(activity, "menu", "Files on this device", () -> {});
+        menuButton.setOnClickListener(anchor -> showFilesMenu(anchor, screen));
+        page.addView(GlassUi.pageHeader(activity, "Downloads", "download", screen::dismiss, menuButton));
         ScrollView scroll = new ScrollView(activity);
         scroll.setVerticalScrollBarEnabled(false);
         scroll.setClipToPadding(false);
@@ -507,26 +512,9 @@ final class Downloads {
         scroll.addView(content);
         LibraryPage downloads = new LibraryPage(screen, content);
         libraryPage = downloads;
-        GlassUi.gap(content, 12);
-        LinearLayout files = card(content);
-        section(files, "Files on this device");
-        files.addView(GlassUi.pillAction(activity, "download", "Open downloaded file", false, this::browseFile),
-                new LinearLayout.LayoutParams(-1, -2));
-        GlassUi.gap(files, 10);
-        files.addView(GlassUi.pillAction(activity, "external", "Open system downloads", false, () -> {
-            screen.dismiss();
-            try { activity.startActivity(new Intent(DownloadManager.ACTION_VIEW_DOWNLOADS)); }
-            catch (ActivityNotFoundException ignored) { }
-        }), new LinearLayout.LayoutParams(-1, -2));
-        GlassUi.gap(files, 10);
-        files.addView(GlassUi.pillAction(activity, "sliders", "Download notifications", false, () -> {
-            try {
-                activity.startActivity(new Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS)
-                        .putExtra(Settings.EXTRA_APP_PACKAGE, activity.getPackageName()));
-            } catch (ActivityNotFoundException ignored) { }
-        }), new LinearLayout.LayoutParams(-1, -2));
         screen.setOnDismissListener(ignored -> {
             if (dialog == screen) {
+                if (filesMenu != null) filesMenu.dismiss();
                 dialog = null;
                 pageMovie = null;
                 libraryPage = null;
@@ -536,6 +524,46 @@ final class Downloads {
         });
         screen.show();
         downloads.refresh.run();
+    }
+
+    private void showFilesMenu(View anchor, Dialog screen) {
+        if (dialog != screen || !screen.isShowing()) return;
+        if (filesMenu != null && filesMenu.isShowing()) {
+            filesMenu.dismiss();
+            return;
+        }
+        LinearLayout entries = GlassUi.column(activity);
+        int pad = GlassUi.dp(activity, 10);
+        entries.setPadding(pad, pad, pad, pad);
+        int available = activity.getResources().getDisplayMetrics().widthPixels - GlassUi.dp(activity, 40);
+        PopupWindow menu = new PopupWindow(entries, Math.min(GlassUi.dp(activity, 290), available), -2, true);
+        filesMenu = menu;
+        menu.setBackgroundDrawable(GlassUi.surface(activity, 17, false));
+        menu.setElevation(GlassUi.dp(activity, 10));
+        menu.setOutsideTouchable(true);
+        menu.setOnDismissListener(() -> {
+            if (filesMenu == menu) filesMenu = null;
+        });
+        menuAction(entries, menu, "download", "Open downloaded file", this::browseFile);
+        menuAction(entries, menu, "external", "Open system downloads", () -> {
+            screen.dismiss();
+            try { activity.startActivity(new Intent(DownloadManager.ACTION_VIEW_DOWNLOADS)); }
+            catch (ActivityNotFoundException ignored) { }
+        });
+        menuAction(entries, menu, "sliders", "Download notifications", () -> {
+            try {
+                activity.startActivity(new Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS)
+                        .putExtra(Settings.EXTRA_APP_PACKAGE, activity.getPackageName()));
+            } catch (ActivityNotFoundException ignored) { }
+        });
+        menu.showAsDropDown(anchor, 0, GlassUi.dp(activity, 8), Gravity.END);
+    }
+
+    private void menuAction(LinearLayout entries, PopupWindow menu, String icon, String title, Runnable action) {
+        entries.addView(GlassUi.action(activity, icon, title, false, () -> {
+            menu.dismiss();
+            action.run();
+        }), new LinearLayout.LayoutParams(-1, -2));
     }
 
     private final class LibraryPage {
@@ -1020,10 +1048,20 @@ final class Downloads {
             content.addView(GlassUi.label(activity, dimensions, 13, GlassUi.MUTED, false));
             GlassUi.gap(content, 12);
         }
-        content.addView(GlassUi.pillAction(activity, "play", entry.playable() ? "Play in CineJoy" : "Try in CineJoy", true, () -> {
+        long position = progress.position(entry.id, entry.uri);
+        String play = entry.playable() ? "Play in CineJoy" : "Try in CineJoy";
+        if (position > 0) play = "Resume from " + DownloadLibrary.duration(position);
+        content.addView(GlassUi.pillAction(activity, "play", play, true, () -> {
             choice.dismiss();
-            DownloadedPlayerActivity.open(activity, entry.uri, entry.title, entry.mime);
+            DownloadedPlayerActivity.open(activity, entry, false);
         }), new LinearLayout.LayoutParams(-1, -2));
+        if (position > 0) {
+            GlassUi.gap(content, 10);
+            content.addView(GlassUi.pillAction(activity, "reload", "Start from beginning", false, () -> {
+                choice.dismiss();
+                DownloadedPlayerActivity.open(activity, entry, true);
+            }), new LinearLayout.LayoutParams(-1, -2));
+        }
         GlassUi.gap(content, 10);
         content.addView(GlassUi.pillAction(activity, "external", entry.playable() ? "Play in external player" : "Open file",
                 false, () -> {

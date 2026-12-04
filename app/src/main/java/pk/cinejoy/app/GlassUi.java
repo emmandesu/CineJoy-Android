@@ -65,6 +65,9 @@ final class GlassUi {
         return dialog;
     }
     static LinearLayout pageHeader(Context c,String title,String icon,Runnable close){
+        return pageHeader(c,title,icon,close,null);
+    }
+    static LinearLayout pageHeader(Context c,String title,String icon,Runnable close,View trailing){
         LinearLayout header=column(c);
         header.setPadding(dp(c,20),dp(c,14),dp(c,20),dp(c,16));
         LinearLayout brand=row(c);
@@ -75,6 +78,10 @@ final class GlassUi {
         LinearLayout.LayoutParams mark=new LinearLayout.LayoutParams(dp(c,33),dp(c,36));
         mark.leftMargin=dp(c,10);
         brand.addView(logo,mark);
+        if(trailing!=null){
+            brand.addView(new View(c),new LinearLayout.LayoutParams(0,1,1));
+            brand.addView(trailing,new LinearLayout.LayoutParams(dp(c,44),dp(c,44)));
+        }
         header.addView(brand);
         gap(header,14);
         LinearLayout titleRow=row(c);
@@ -187,6 +194,13 @@ final class GlassUi {
                 case "grid":for(int x=3;x<=14;x+=11)for(int y=3;y<=14;y+=11)c.drawRoundRect(x,y,x+7,y+7,1,1,p);break;
                 case "pause":line(c,9,5,9,19);line(c,15,5,15,19);break;
                 case "play":path(c,8,4,20,12,8,20,8,4);break;
+                case "play-solid":p.setStyle(Paint.Style.FILL);path(c,7,3,21,12,7,21,7,3);p.setStyle(Paint.Style.STROKE);break;
+                case "skip-back":c.drawArc(4,4,20,20,200,310,false,p);path(c,4,3,4,10,11,10);break;
+                case "skip-forward":c.drawArc(4,4,20,20,230,-310,false,p);path(c,20,3,20,10,13,10);break;
+                case "fullscreen":path(c,3,9,3,3,9,3);path(c,15,3,21,3,21,9);path(c,3,15,3,21,9,21);path(c,15,21,21,21,21,15);break;
+                case "fullscreen-exit":path(c,3,8,8,8,8,3);path(c,16,3,16,8,21,8);path(c,8,21,8,16,3,16);path(c,16,21,16,16,21,16);break;
+                case "subtitles":c.drawRoundRect(3,5,21,19,2,2,p);line(c,6,10,10,10);line(c,13,10,18,10);line(c,6,14,13,14);line(c,16,14,18,14);break;
+                case "menu":line(c,4,6,20,6);line(c,4,12,20,12);line(c,4,18,20,18);break;
                 case "info":c.drawCircle(12,12,9,p);line(c,12,11,12,17);c.drawCircle(12,7,0.4f,p);break;
                 case "activity":path(c,2,12,7,12,10,5,14,19,17,12,22,12);break;
                 case "layers":path(c,3,8,12,3,21,8,12,13,3,8);path(c,3,12,12,17,21,12);path(c,3,16,12,21,21,16);break;

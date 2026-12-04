@@ -20,8 +20,8 @@ android {
         applicationId 'pk.cinejoy.hybrid'
         minSdk 26
         targetSdk 36
-        versionCode 30
-        versionName '3.0.14'
+        versionCode 31
+        versionName '3.0.15'
     }
     androidResources {
         // AAPT's default ignores directories beginning with "_", including Svelte's _app.
