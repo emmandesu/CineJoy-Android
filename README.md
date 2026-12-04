@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="docs/branding/cinejoy-readme.svg" alt="CineJoy Android · Independent Android client with a Rust core" width="1040" />
+  <img src="docs/branding/cinejoy-readme.svg" alt="CineJoy Android" width="320" />
 </p>
 
 CineJoy Android is an independent client by **EMFLO** for the CineJoy website. It combines Android System WebView with a Rust core for secure DNS, URL handling, and asset verification. The website provides the catalogue, accounts, and player.
