@@ -14,7 +14,7 @@ import android.widget.*;
 
 /** Local release notes, shown only after the frontend is ready. No network or player changes. */
 final class ReleaseAnnouncement {
-    static final String RELEASE="3.0.12-download-playback";
+    static final String RELEASE="3.0.13-cinejoy-details";
     static final String HIDDEN="hide-"+RELEASE;
     private final Activity activity;
     private final SharedPreferences prefs;
@@ -64,8 +64,8 @@ final class ReleaseAnnouncement {
         CheckBox hide=new CheckBox(activity);hide.setText("Don’t show this announcement again");hide.setTextSize(13);hide.setTextColor(GlassUi.WHITE);GlassUi.styleChoice(hide);hide.setMinHeight(GlassUi.dp(activity,48));hide.setChecked(prefs.getBoolean(HIDDEN,false));
         hide.setOnCheckedChangeListener((button,checked)->prefs.edit().putBoolean(HIDDEN,checked).apply());c.addView(hide,new LinearLayout.LayoutParams(-1,-2));GlassUi.gap(c,10);
         LinearLayout features=GlassUi.column(activity);features.setPadding(GlassUi.dp(activity,16),GlassUi.dp(activity,16),GlassUi.dp(activity,16),GlassUi.dp(activity,16));features.setBackground(GlassUi.surface(activity,24,false));
-        feature(features,"download","Movie titles","CineJoy reads the title from the Downloads for… panel when you choose a file.");
-        feature(features,"play","Local playback","CineJoy detects the actual file type so movies with generic filenames can open in the built-in player.");
+        feature(features,"download","CineJoy movie details","Downloads saves the title, synopsis, runtime and cover from the CineJoy movie page.");
+        feature(features,"info","Update a saved file","Open the movie page, choose Downloads from the gear menu and select Use CineJoy details on the saved file.");
         c.addView(features,new LinearLayout.LayoutParams(-1,-2));GlassUi.gap(c,18);
         c.addView(GlassUi.label(activity,"© EMFLO. All rights reserved for this app’s original code and design. This app does not host media. Third-party content belongs to its respective owners.",11,GlassUi.MUTED,false));GlassUi.gap(c,12);
         c.addView(GlassUi.action(activity,"check","Close announcement",true,d::dismiss),new LinearLayout.LayoutParams(-1,-2));

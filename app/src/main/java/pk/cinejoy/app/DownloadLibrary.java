@@ -98,6 +98,8 @@ final class DownloadLibrary {
                     && bytes == entry.bytes && size == entry.size && durationMs == entry.durationMs
                     && title.equals(entry.title) && Objects.equals(mime, entry.mime)
                     && media == entry.media
+                    && Objects.equals(movie == null ? null : movie.json(),
+                            entry.movie == null ? null : entry.movie.json())
                     && (cover == null) == (entry.cover == null)
                     && Objects.equals(uri, entry.uri);
         }
@@ -242,8 +244,22 @@ final class DownloadLibrary {
         removeMovie(id);
     }
 
-    void rememberMovie(long id, DownloadMetadata movie) {
-        preferences.edit().putString("movie-" + id, movie.json()).apply();
+    synchronized boolean attachMovie(Entry entry, DownloadMetadata movie) {
+        if (entry.id == 0 || !entry.complete()) return false;
+        DownloadMetadata previous = movie(entry.id);
+        SharedPreferences.Editor edit = preferences.edit().remove(titleKey(entry.id, entry.uri));
+        if (entry.id < 0) {
+            if (!ManagedDownloads.get(context).attachMovie(entry.id, movie, entry.media)) return false;
+            edit.remove("movie-" + entry.id);
+        } else {
+            edit.putString("movie-" + entry.id, movie.json());
+        }
+        edit.apply();
+        if (previous == null || !previous.poster.equals(movie.poster)) {
+            covers.remove(entry.id);
+            new AtomicFile(new File(artwork, entry.id + ".webp")).delete();
+        }
+        return true;
     }
 
     String failedAddress(long id) {
@@ -256,6 +272,10 @@ final class DownloadLibrary {
     }
 
     private DownloadMetadata movie(long id) {
+        if (id < 0) {
+            DownloadMetadata managed = ManagedDownloads.get(context).movie(id);
+            if (managed != null) return managed;
+        }
         String data = preferences.getString("movie-" + id, "");
         if (data.isEmpty()) return null;
         try { return DownloadMetadata.read(new JSONObject(data)); }
@@ -272,13 +292,16 @@ final class DownloadLibrary {
         return image;
     }
 
-    synchronized void saveCover(long id, Bitmap image) throws IOException {
-        if (movie(id) == null || (!artwork.isDirectory() && !artwork.mkdirs())) return;
+    synchronized boolean saveCover(long id, String poster, Bitmap image) throws IOException {
+        DownloadMetadata movie = movie(id);
+        if (movie == null || !movie.poster.equals(poster) || (!artwork.isDirectory() && !artwork.mkdirs())) return false;
         AtomicFile target = new AtomicFile(new File(artwork, id + ".webp"));
         FileOutputStream output = target.startWrite();
         try {
             if (!image.compress(Bitmap.CompressFormat.WEBP, 88, output)) throw new IOException("Could not encode cover");
             target.finishWrite(output);
+            covers.put(id, image);
+            return true;
         } catch (IOException | RuntimeException failure) {
             target.failWrite(output);
             throw failure;

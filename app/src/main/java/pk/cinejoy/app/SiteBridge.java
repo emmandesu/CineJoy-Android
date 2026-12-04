@@ -16,7 +16,7 @@ final class SiteBridge {
         void externalLink(String url);
         void popupAttempt(String url);
         void tools();
-        void downloads();
+        void downloads(DownloadMetadata movie);
     }
     private final WebView web;
     private final String script;
@@ -34,12 +34,14 @@ final class SiteBridge {
                 JSONObject json=new JSONObject(data);String type=json.optString("type");
                 switch(type){
                     case "ready":status="Connected · "+(early()?"document start":"page fallback");break;
-                    case "download":listener.download(json.optString("url"),json.optString("name"),DownloadMetadata.fromPage(json.optJSONObject("movie"),view.getUrl()));break;
-                    case "download-intent":listener.downloadIntent(json.optBoolean("active",true),DownloadMetadata.fromPage(json.optJSONObject("movie"),view.getUrl()));break;
+                    // Android's committed URL can lag behind the SPA route. The listener above
+                    // already verifies the real top-frame origin of this snapshot.
+                    case "download":listener.download(json.optString("url"),json.optString("name"),DownloadMetadata.fromTrustedPage(json.optJSONObject("movie")));break;
+                    case "download-intent":listener.downloadIntent(json.optBoolean("active",true),DownloadMetadata.fromTrustedPage(json.optJSONObject("movie")));break;
                     case "external-link":listener.externalLink(json.optString("url"));break;
                     case "popup-attempt":listener.popupAttempt(json.optString("url"));break;
                     case "tools":listener.tools();break;
-                    case "downloads":listener.downloads();break;
+                    case "downloads":listener.downloads(DownloadMetadata.fromTrustedPage(json.optJSONObject("movie")));break;
                 }
             }catch(Exception ignored){status="Ignored invalid website message";}
         });
@@ -47,18 +49,19 @@ final class SiteBridge {
         if(early())WebViewCompat.addDocumentStartJavaScript(web,script,origins);
     }
     void movieForDownload(String page, DownloadMetadata supplied, Consumer<DownloadMetadata> result) {
-        if (supplied != null || !NavigationPolicy.trusted(page)) {
+        if ((supplied != null && supplied.hasDetails()) || !NavigationPolicy.trusted(page)) {
             result.accept(supplied);
             return;
         }
-        web.evaluateJavascript("typeof window.__cinejoyDownloadMovie==='function'?window.__cinejoyDownloadMovie():null",
+        web.evaluateJavascript("(/^https:\\/\\/(?:www\\.)?cinejoy\\.pk$/.test(location.origin)"
+                        + "&& typeof window.__cinejoyDownloadMovie==='function')?window.__cinejoyDownloadMovie():null",
                 value -> {
                     DownloadMetadata movie = null;
                     if (page.equals(web.getUrl()) && value != null && value.startsWith("{") && value.length() <= 8192) {
-                        try { movie = DownloadMetadata.fromPage(new JSONObject(value), page); }
+                        try { movie = DownloadMetadata.fromTrustedPage(new JSONObject(value)); }
                         catch (org.json.JSONException ignored) { }
                     }
-                    result.accept(movie);
+                    result.accept(DownloadMetadata.enrich(supplied,movie));
                 });
     }
     private boolean early(){return WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT);}

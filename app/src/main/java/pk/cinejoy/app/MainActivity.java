@@ -75,7 +75,8 @@ public class MainActivity extends Activity {
         if(state==null&&!liveMode&&bundle.pending())bundle.apply();
         announcement=new ReleaseAnnouncement(this,state!=null&&state.getBoolean("release-shown",false));
         try{readinessScript=bundle.read("android-ready.js");}catch(java.io.IOException e){throw new IllegalStateException("Missing readiness script",e);}
-        buildViews();downloads=new Downloads(this,logs,appNetwork,()->web.getSettings().getUserAgentString(),this::open);configureWebView();watchConnectivity();
+        buildViews();downloads=new Downloads(this,logs,appNetwork,()->web.getSettings().getUserAgentString(),this::open,
+                (movie,result)->withDownloadMovie(web.getUrl(),movie,result));configureWebView();watchConnectivity();
         diagnosticUi=new DiagnosticsUi(this,logs,bundle,()->{if(debugBridge!=null)debugBridge.sync();},()->{setLive(false);open(currentUrl);},this::networkSettings);
         appUpdates = new AppUpdateUi(this, this::scheduleAnnouncement);
         updatePromptShown = state != null && state.getBoolean("update-prompt-shown");
@@ -98,9 +99,10 @@ public class MainActivity extends Activity {
             }
             public void popupAttempt(String url){logs.record("INFO","popup","Website window.open requested · "+PopupPolicy.destination(url));}
             public void tools(){toolsMenu();}
-            public void downloads(){
+            public void downloads(DownloadMetadata movie){
                 if(announcement!=null)announcement.dismissForPlayback();
-                downloads.show(()->web.evaluateJavascript("window.dispatchEvent(new Event('cinejoy-downloads-closed'))",null));
+                withDownloadMovie(web.getUrl(),movie,details->downloads.show(details,
+                        ()->web.evaluateJavascript("window.dispatchEvent(new Event('cinejoy-downloads-closed'))",null)));
             }
         });}
         catch(java.io.IOException e){throw new IllegalStateException("Missing site adapter",e);}

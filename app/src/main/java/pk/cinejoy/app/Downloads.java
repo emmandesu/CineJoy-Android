@@ -19,6 +19,7 @@ import java.net.Proxy;
 import java.net.UnknownHostException;
 import java.util.*;
 import java.util.concurrent.*;
+import java.util.function.BiConsumer;
 import java.util.function.Consumer;
 import java.util.function.Supplier;
 import okhttp3.OkHttpClient;
@@ -33,17 +34,19 @@ final class Downloads {
     private final AppNetwork network;
     private final Supplier<String> userAgent;
     private final Consumer<String> openPage;
+    private final BiConsumer<DownloadMetadata,Consumer<DownloadMetadata>> resolveMovie;
     private final Map<Long,Integer> loggedStates=new HashMap<>();
     private final DownloadManager manager;
     private final DownloadLibrary library;
     private final ManagedDownloads managed;
     private long relinkId;
     private final OkHttpClient artwork;
-    private final Set<Long> requestedCovers = new HashSet<>();
+    private final Map<Long,String> requestedCovers = new HashMap<>();
     private final Handler handler=new Handler(Looper.getMainLooper());
     private final ExecutorService worker=Executors.newSingleThreadExecutor();
     private final ExecutorService libraryWorker=Executors.newSingleThreadExecutor();
     private Dialog dialog;
+    private DownloadMetadata pageMovie;
     private Dialog playbackChoice;
     private Dialog linkDialog;
     private Dialog cancelDialog;
@@ -53,12 +56,14 @@ final class Downloads {
     private String previousUrl="";
     private long previousTime;
     String lastIssue="None";
-    Downloads(Activity activity, DebugLog log, AppNetwork network, Supplier<String> userAgent, Consumer<String> openPage) {
+    Downloads(Activity activity, DebugLog log, AppNetwork network, Supplier<String> userAgent,
+              Consumer<String> openPage, BiConsumer<DownloadMetadata,Consumer<DownloadMetadata>> resolveMovie) {
         this.activity = activity;
         this.log = log;
         this.network = network;
         this.userAgent = userAgent;
         this.openPage = openPage;
+        this.resolveMovie = resolveMovie;
         manager = (DownloadManager) activity.getSystemService(Context.DOWNLOAD_SERVICE);
         library = new DownloadLibrary(activity.getApplicationContext(), manager);
         managed = ManagedDownloads.get(activity);
@@ -132,6 +137,12 @@ final class Downloads {
 
     private void confirm(String url, String suggested, String agent, String disposition, String mime,
                          long bytes, String referer, DownloadMetadata movie) {
+        resolveMovie.accept(movie, details -> confirmWithDetails(url, suggested, agent, disposition, mime,
+                bytes, referer, details));
+    }
+
+    private void confirmWithDetails(String url, String suggested, String agent, String disposition, String mime,
+                                   long bytes, String referer, DownloadMetadata movie) {
         String name = movie != null ? movie.filename(url, suggested, disposition, mime)
                 : DownloadPolicy.filename(suggested == null || suggested.isEmpty()
                 ? URLUtil.guessFileName(url, disposition, mime) : suggested);
@@ -234,10 +245,7 @@ final class Downloads {
                 return;
             }
             ManagedDownloads.Job job = managed.enqueue(url, name, agent, mime, referer, movie);
-            if (movie != null) {
-                library.rememberMovie(job.id, movie);
-                fetchCover(job.id, movie);
-            }
+            if (movie != null) fetchCover(job.id, movie);
             if (replacedId > 0) library.hideFailure(replacedId);
             DownloadService.refresh(activity);
             requestDownloadNotifications();
@@ -289,8 +297,9 @@ final class Downloads {
     }
 
     private void fetchCover(long id, DownloadMetadata movie) {
-        if (movie.poster.isEmpty() || !requestedCovers.add(id)) return;
+        if (movie.poster.isEmpty() || movie.poster.equals(requestedCovers.put(id, movie.poster))) return;
         worker.execute(() -> {
+            boolean saved = false;
             Request request = new Request.Builder().url("https://image.tmdb.org/t/p/w342" + movie.poster).build();
             try (Response response = artwork.newCall(request).execute()) {
                 ResponseBody body = response.body();
@@ -308,9 +317,11 @@ final class Downloads {
                 while (Math.max(options.outWidth, options.outHeight) / options.inSampleSize > 420) options.inSampleSize *= 2;
                 options.inJustDecodeBounds = false;
                 Bitmap cover = BitmapFactory.decodeByteArray(data, 0, data.length, options);
-                if (cover != null) library.saveCover(id, cover);
+                if (cover != null) saved = library.saveCover(id, movie.poster, cover);
             } catch (IOException | RuntimeException error) {
                 log.record("WARN", "download-cover", "Poster unavailable · " + error.getClass().getSimpleName());
+            } finally {
+                if (!saved) handler.postDelayed(() -> requestedCovers.remove(id, movie.poster), 30000);
             }
         });
     }
@@ -469,10 +480,11 @@ final class Downloads {
         });
     }
 
-    void show() { show(null); }
+    void show() { show(null, null); }
 
-    void show(Runnable onClose) {
+    void show(DownloadMetadata movie, Runnable onClose) {
         if (closed || (dialog != null && dialog.isShowing())) return;
+        pageMovie = movie;
         LinearLayout page = GlassUi.column(activity);
         page.setBackground(GlassUi.backdrop());
         Dialog screen = GlassUi.fullPage(activity, page);
@@ -508,7 +520,10 @@ final class Downloads {
             } catch (ActivityNotFoundException ignored) { }
         }), new LinearLayout.LayoutParams(-1, -2));
         screen.setOnDismissListener(ignored -> {
-            if (dialog == screen) dialog = null;
+            if (dialog == screen) {
+                dialog = null;
+                pageMovie = null;
+            }
             if (onClose != null && !closed) onClose.run();
         });
         screen.show();
@@ -777,7 +792,35 @@ final class Downloads {
             choice.dismiss();
             rename(entry);
         }), new LinearLayout.LayoutParams(-1, -2));
+        if (entry.id != 0 && (entry.movie == null || !entry.movie.hasDetails())) {
+            DownloadMetadata pageDetails = pageMovie;
+            GlassUi.gap(content, 10);
+            content.addView(GlassUi.pillAction(activity, "info", "Use CineJoy details", false, () -> {
+                choice.dismiss();
+                attachMovie(entry, pageDetails);
+            }), new LinearLayout.LayoutParams(-1, -2));
+        }
         choice.show();
+    }
+
+    private void attachMovie(DownloadLibrary.Entry entry, DownloadMetadata movie) {
+        if (movie == null) {
+            showPrompt("Use CineJoy details", entry.title,
+                    "Open the movie’s page in CineJoy. Open Downloads from its gear menu, select this file and choose Use CineJoy details.",
+                    "", "", null, "Close");
+            return;
+        }
+        showPrompt("Use CineJoy details?", movie.title,
+                "Apply this movie’s title and details to " + entry.title + ".",
+                "check", "Use CineJoy details", () -> libraryWorker.execute(() -> {
+                    boolean attached = library.attachMovie(entry, movie);
+                    handler.post(() -> {
+                        if (closed) return;
+                        if (attached) fetchCover(entry.id, movie);
+                        Toast.makeText(activity, attached ? "CineJoy details saved." : "This download is no longer available.",
+                                Toast.LENGTH_SHORT).show();
+                    });
+                }), "Cancel");
     }
 
     private void rename(DownloadLibrary.Entry entry) {

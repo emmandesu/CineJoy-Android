@@ -55,7 +55,7 @@ final class ManagedDownloads {
         volatile String mime;
         String agent;
         String referrer;
-        final DownloadMetadata movie;
+        volatile DownloadMetadata movie;
         String url;
         String tag = "";
         volatile int state = DownloadManager.STATUS_PENDING;
@@ -137,6 +137,27 @@ final class ManagedDownloads {
         List<Job> entries = new ArrayList<>(jobs.values());
         entries.sort(Comparator.comparingLong(job -> job.id));
         return entries;
+    }
+
+    synchronized DownloadMetadata movie(long id) {
+        Job job = jobs.get(id);
+        return job == null ? null : job.movie;
+    }
+
+    synchronized boolean attachMovie(long id, DownloadMetadata movie, DownloadMedia media) {
+        Job job = jobs.get(id);
+        if (job == null || job.state != DownloadManager.STATUS_SUCCESSFUL) return false;
+        DownloadMetadata previous = job.movie;
+        job.movie = movie;
+        if (!save(job, true)) {
+            job.movie = previous;
+            return false;
+        }
+        String name = movie.baseFilename();
+        if (media != null) name = media.filename(name);
+        else name += job.name.substring(DownloadMedia.stem(job.name).length());
+        if (renameFile(job, name, job.mime)) save(job, true);
+        return true;
     }
 
     synchronized boolean hasWork() {

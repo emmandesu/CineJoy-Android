@@ -1,9 +1,9 @@
 package pk.cinejoy.app;
 
-import android.net.Uri;
 import android.webkit.MimeTypeMap;
 import android.webkit.URLUtil;
 import java.util.Locale;
+import org.json.JSONException;
 import org.json.JSONObject;
 
 /** Movie details captured on CineJoy before opening the download provider. */
@@ -24,10 +24,9 @@ final class DownloadMetadata {
         poster = path.matches("/[a-zA-Z0-9_-]{1,180}\\.(?i:jpg|jpeg|png|webp)") ? path : "";
     }
 
-    static DownloadMetadata fromPage(JSONObject data, String pageUrl) {
-        if (data == null || !NavigationPolicy.trusted(pageUrl)) return null;
-        String path = Uri.parse(pageUrl).getEncodedPath();
-        if (path == null || !path.equals(data.optString("path"))) return null;
+    /** The caller verifies the live, top-level CineJoy origin before accepting this payload. */
+    static DownloadMetadata fromTrustedPage(JSONObject data) {
+        if (data == null || !validPath(data.optString("path"))) return null;
         return read(data);
     }
 
@@ -38,7 +37,35 @@ final class DownloadMetadata {
 
     String pageUrl() {
         String path = data.optString("path");
-        return path.matches("/(?!/)[^\\\\?#\\p{Cntrl}]*") ? "https://cinejoy.pk" + path : null;
+        return validPath(path) ? "https://cinejoy.pk" + path : null;
+    }
+
+    private static boolean validPath(String path) {
+        return path.length() <= 1024 && path.matches("/(?!/)[^\\\\?#\\p{Cntrl}]*");
+    }
+
+    boolean hasDetails() { return !summary.isEmpty() && !poster.isEmpty(); }
+
+    /** Fill missing fields from a fresh snapshot of the same CineJoy selection. */
+    static DownloadMetadata enrich(DownloadMetadata selected, DownloadMetadata snapshot) {
+        if (selected == null) return snapshot;
+        if (snapshot == null || !titleKey(selected.title).equals(titleKey(snapshot.title))
+                || !selected.data.optString("path").equals(snapshot.data.optString("path"))) return selected;
+        try {
+            JSONObject merged = new JSONObject(selected.json());
+            if (selected.summary.isEmpty()) merged.put("summary", snapshot.summary);
+            if (selected.poster.isEmpty()) merged.put("poster", snapshot.poster);
+            if (selected.durationMs < 0 && snapshot.durationMs > 0) {
+                merged.put("durationMinutes", snapshot.durationMs / 60000);
+            }
+            return read(merged);
+        } catch (JSONException malformed) {
+            return selected;
+        }
+    }
+
+    private static String titleKey(String value) {
+        return value.replaceFirst("\\s*\\(\\d{4}\\)\\s*$", "").trim().toLowerCase(Locale.ROOT);
     }
 
     String json() { return data.toString(); }
@@ -59,12 +86,16 @@ final class DownloadMetadata {
         String suffix = !fromResponse.isEmpty() ? fromResponse
                 : fromMime != null ? extension("file." + fromMime) : "";
         if (suffix.isEmpty()) suffix = extension(suggested);
+        return baseFilename() + (suffix.isEmpty() ? "" : "." + suffix);
+    }
+
+    String baseFilename() {
         // Limit UTF-8 path length even for titles with multibyte characters.
         int end = title.offsetByCodePoints(0, Math.min(58, title.codePointCount(0, title.length())));
         String name = title.substring(0, end).replaceAll("[\\\\/:*?\"<>|]", " ").trim();
         name = name.replaceAll("^[ .]+|[ .]+$", "").replaceAll(" +", " ");
         if (name.isEmpty()) name = "CineJoy download";
-        return name + (suffix.isEmpty() ? "" : "." + suffix);
+        return name;
     }
 
     private static String extension(String filename) {

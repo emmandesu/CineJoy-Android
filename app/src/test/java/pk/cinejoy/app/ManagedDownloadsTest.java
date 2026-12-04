@@ -2,6 +2,7 @@ package pk.cinejoy.app;
 
 import android.app.DownloadManager;
 import android.content.Context;
+import android.graphics.Bitmap;
 import java.io.ByteArrayOutputStream;
 import java.io.InputStream;
 import java.util.Arrays;
@@ -14,6 +15,7 @@ import okhttp3.ResponseBody;
 import okio.Buffer;
 import okio.BufferedSource;
 import org.junit.Test;
+import org.json.JSONObject;
 import org.junit.runner.RunWith;
 import org.robolectric.RobolectricTestRunner;
 import org.robolectric.RuntimeEnvironment;
@@ -28,7 +30,7 @@ public final class ManagedDownloadsTest {
         ManagedDownloads downloads = ManagedDownloads.get(app);
         byte[] movie = okio.ByteString.decodeHex(DownloadMediaTest.MATROSKA).toByteArray();
         byte[] partial = Arrays.copyOf(movie, 5);
-        ManagedDownloads.Job job = downloads.enqueue("https://files.example/movie", "The Shining.bin",
+        ManagedDownloads.Job job = downloads.enqueue("https://files.example/movie", "The.bin",
                 "CineJoy test", "application/octet-stream", "https://cinejoy.pk/", null);
         assertSame(job, downloads.claim());
         downloads.transfer(job, new OkHttpClient.Builder().addInterceptor(chain ->
@@ -56,7 +58,7 @@ public final class ManagedDownloadsTest {
                         .header("Content-Range", "bytes 5-" + (movie.length - 1) + "/" + movie.length).build()).build());
         assertEquals(DownloadManager.STATUS_SUCCESSFUL, job.state);
         assertArrayEquals(movie, contents(app, job));
-        assertEquals("The Shining.mkv", job.name);
+        assertEquals("The.mkv", job.name);
         assertEquals("video/x-matroska", job.mime);
 
         DownloadLibrary library = new DownloadLibrary(app, (DownloadManager) app.getSystemService(Context.DOWNLOAD_SERVICE));
@@ -64,7 +66,23 @@ public final class ManagedDownloadsTest {
         assertNotNull(file);
         assertTrue(file.playable());
         assertEquals(DownloadMedia.MKV, file.media);
-        assertEquals("The Shining.mkv", file.title);
+        assertEquals("The.mkv", file.title);
+
+        DownloadMetadata details = DownloadMetadata.fromTrustedPage(new JSONObject()
+                .put("path", "/movie/694-the-shining").put("title", "The Shining").put("durationMinutes", 144)
+                .put("summary", "A family stays at the Overlook Hotel.").put("poster", "/shining.jpg"));
+        assertTrue(library.attachMovie(library.entries().get(0), details));
+        assertEquals("The Shining.mkv", job.name);
+        assertArrayEquals(movie, contents(app, job));
+        Bitmap poster = Bitmap.createBitmap(2, 2, Bitmap.Config.ARGB_8888);
+        assertFalse(library.saveCover(job.id, "/different.jpg", poster));
+        assertTrue(library.saveCover(job.id, details.poster, poster));
+        DownloadLibrary.Entry updated = library.entries().get(0);
+        assertEquals("The Shining", updated.title);
+        assertEquals(details.summary, updated.movie.summary);
+        assertEquals(details.durationMs, updated.durationMs);
+        assertNotNull(updated.cover);
+        assertTrue(updated.playable());
     }
 
     private static Response.Builder response(Request request, int code, byte[] data, long size) {

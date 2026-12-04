@@ -112,16 +112,16 @@ test('movie downloads carry the page title, runtime, full summary and portrait c
  }finally{f.close();}
 });
 
-test('movie DOM fallback reads the synopsis and runtime from the matching detail page',()=>{
+test('movie DOM fallback reads the synopsis, runtime and thumbnail from CineJoy',()=>{
  const f=fixture('https://cinejoy.pk/movie/694-the-shining');
  try{
    const doc=f.w.document;
-   doc.head.innerHTML='<link rel="canonical" href="https://cinejoy.pk/movie/694">';
+   doc.head.innerHTML='<link rel="canonical" href="https://cinejoy.pk/movie/694"><meta property="og:image" content="https://image.tmdb.org/t/p/original/shining.jpg">';
    doc.title='The Shining (1980) - Watch Free | Cinejoy';
    doc.body.insertAdjacentHTML('beforeend','<p class="leading-relaxed line-clamp-3">At the Overlook Hotel.</p><span>Runtime</span><span>2h 24m • Ends 10:59 PM</span><button aria-label="Download">Download</button>');
    f.click(doc.querySelector('[aria-label="Download"]'));
    assert.deepEqual(f.messages.find(x=>x.type==='download-intent').movie,{
-     path:'/movie/694-the-shining',title:'The Shining',summary:'At the Overlook Hotel.',durationMinutes:144,poster:''});
+     path:'/movie/694-the-shining',title:'The Shining',summary:'At the Overlook Hotel.',durationMinutes:144,poster:'/shining.jpg'});
  }finally{f.close();}
 });
 
@@ -144,12 +144,27 @@ test('the download panel supplies the selected title even without a numeric movi
  try{
    const doc=f.w.document;
    doc.title='Cinejoy';
-   doc.body.insertAdjacentHTML('beforeend','<section role="dialog"><h2>Downloads for The Shining</h2><button aria-label="Download 1080p Remastered">Download</button></section>');
+   doc.body.insertAdjacentHTML('beforeend','<section role="dialog"><div>Downloads for <span>The Shining</span></div><button aria-label="Download 1080p Remastered">Download</button></section>');
    f.click(doc.querySelector('[aria-label="Download 1080p Remastered"]'));
    f.w.open('https://provider.example/r/123');
    const result=f.messages.find(x=>x.type==='download');
    assert.equal(result.url,'https://provider.example/r/123');
    assert.deepEqual(result.movie,{path:'/movie/the-shining',title:'The Shining',summary:'',durationMinutes:0,poster:''});
+ }finally{f.close();}
+});
+
+test('a selected movie cannot borrow details from the preceding CineJoy route',()=>{
+ const f=fixture('https://cinejoy.pk/movie/694');
+ try{
+   const doc=f.w.document;
+   doc.head.innerHTML='<link rel="canonical" href="https://cinejoy.pk/movie/694"><meta property="og:image" content="https://image.tmdb.org/t/p/original/shining.jpg">';
+   doc.title='The Shining (1980) - Watch Free | Cinejoy';
+   doc.body.insertAdjacentHTML('beforeend','<p class="line-clamp-3">A family stays at the Overlook Hotel during winter.</p>');
+   f.w.history.pushState({},'','/movie/42');
+   assert.equal(f.w.__cinejoyDownloadMovie(),undefined);
+   doc.body.insertAdjacentHTML('beforeend','<h2>Downloads for The Other Movie</h2>');
+   assert.deepEqual(JSON.parse(JSON.stringify(f.w.__cinejoyDownloadMovie())),{
+     path:'/movie/42',title:'The Other Movie',summary:'',durationMinutes:0,poster:''});
  }finally{f.close();}
 });
 

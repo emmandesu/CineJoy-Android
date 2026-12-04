@@ -16,29 +16,53 @@
       }
     });
   }
-  const movieId=path=>/^\/(?:watch\/)?movies?\/([0-9]+)(?:-[^/]+)?\/?$/.exec(path)?.[1];
   const titleRoute=path=>/^\/(?:watch\/)?(?:movies?|tv|series)\/[^/]+/.test(path);
+  const catalogKey=(type,id)=>(/^(?:movies?)$/.test(type)?'movie':'tv')+'/'+id;
+  const movieKey=path=>{
+    const match=/^\/(?:watch\/)?(movies?|tv|series)\/([0-9]+)(?:-[^/]+)?\/?$/.exec(path);
+    return match?catalogKey(match[1],match[2]):'';
+  };
   const clean=(value,max)=>typeof value==='string'?value.replace(/\s+/g,' ').trim().slice(0,max):'';
+  const titleText=value=>clean(value,180).replace(/\s*[|–—-]\s*(?:Watch Free(?: on)?\s*(?:\|\s*)?)?Cinejoy\s*$/i,'')
+    .replace(/\s*\(\d{4}\)\s*$/,'').trim();
   const posterPath=value=>/^\/[a-zA-Z0-9_-]+\.(?:jpe?g|png|webp)$/i.test(value||'')?value:'';
-  let movie;
-  // CineJoy renders the detail page from this public response. Keep the four fields
-  // we need before the app leaves for a provider, including the portrait poster.
+  const matchesTitle=(left,right)=>!!left&&!!right&&titleText(left).toLowerCase()===titleText(right).toLowerCase();
+  const meta=selector=>document.querySelector(selector)?.content;
+  const visible=element=>{
+    if(element.closest('[hidden],[aria-hidden="true"]'))return false;
+    const style=getComputedStyle(element);
+    return style.display!=='none'&&style.visibility!=='hidden'&&
+      (!document.documentElement.getClientRects().length||element.getClientRects().length>0);
+  };
+  function thumbnail(value){
+    if(!value)return '';
+    try{
+      const url=new URL(value,location.href);
+      if(url.origin!=='https://image.tmdb.org')return '';
+      return posterPath(/^\/t\/p\/[a-zA-Z0-9_-]+(\/[a-zA-Z0-9_.-]+)$/.exec(url.pathname)?.[1]);
+    }catch(_){return '';}
+  }
+  let catalogPath='', catalog=new Map();
+  // Keep only the public detail responses CineJoy requested while rendering this title page.
   const originalFetch=window.fetch;
   if(originalFetch)window.fetch=function(input,...args){
-    const pending=originalFetch.call(this,input,...args);
-    const path=location.pathname,id=movieId(path);
-    if(!id)return pending;
+    const pending=originalFetch.call(this,input,...args),path=location.pathname;
+    if(!titleRoute(path))return pending;
+    if(catalogPath!==path){catalogPath=path;catalog.clear();}
     try{
       const url=new URL(input?.url||input,location.href);
-      if(url.origin==='https://api.themoviedb.org'&&url.pathname==='/3/movie/'+id){
+      const match=/^\/3\/(movie|tv)\/([0-9]+)$/.exec(url.pathname);
+      if(url.origin==='https://api.themoviedb.org'&&match){
         pending.then(async response=>{
           if(!response.ok||location.pathname!==path)return;
           const data=await response.clone().json();
-          if(String(data.id)!==id||location.pathname!==path)return;
-          const title=clean(data.title,180);
-          if(title)movie={path,title,summary:clean(data.overview,2500),
+          if(String(data.id)!==match[2]||location.pathname!==path)return;
+          const title=clean(data.title||data.name,180);
+          const key=catalogKey(match[1],match[2]);
+          if(!title||catalog.size>=16&&!catalog.has(key))return;
+          catalog.set(key,{title,summary:clean(data.overview,2500),
             durationMinutes:Number.isInteger(data.runtime)&&data.runtime>0?data.runtime:0,
-            poster:posterPath(data.poster_path)};
+            poster:posterPath(data.poster_path)});
         }).catch(()=>{});
       }
     }catch(_){}
@@ -46,43 +70,52 @@
   };
   function downloadSheetTitle(target){
     const selector='h1,h2,h3,h4,h5,h6,[role="heading"],p,span,div';
-    const title=element=>{
-      if(element.closest('[hidden],[aria-hidden="true"]'))return '';
-      const style=getComputedStyle(element);
-      if(style.display==='none'||style.visibility==='hidden'||
-          document.documentElement.getClientRects().length&&!element.getClientRects().length)return '';
-      return /^Downloads for (.+)$/i.exec(clean(element.textContent,194))?.[1]||'';
-    };
     const dialog=target?.closest('dialog,[role="dialog"],[aria-modal="true"]');
-    const scope=dialog||document;
-    const matches=new Set();
-    for(const element of scope.querySelectorAll(selector)){
-      if(element.matches('div,span')&&element.childElementCount)continue;
-      const value=title(element);
-      if(value)matches.add(value);
-    }
-    return matches.size===1?[...matches][0]:'';
+    const matches=scope=>{
+      const headings=[];
+      for(const element of scope.querySelectorAll(selector)){
+        const value=clean(element.textContent,195);
+        if(value.length>194||!/^Downloads for /i.test(value)||!visible(element))continue;
+        headings.push([element,value.slice(14)]);
+      }
+      const titles=new Set(headings.filter(([element])=>!headings.some(([other])=>other!==element&&element.contains(other)))
+        .map(([,title])=>title));
+      return titles.size===1?[...titles][0]:'';
+    };
+    return (dialog&&matches(dialog))||matches(document);
   }
   function movieMetadata(target){
-    const path=location.pathname,id=movieId(path);
+    const path=location.pathname,key=movieKey(path);
     const selected=downloadSheetTitle(target);
     if(!titleRoute(path)&&!selected)return undefined;
-    if(id&&movie&&movieId(movie.path)===id&&(!selected||selected===movie.title))return {...movie,path};
+
     const canonical=document.querySelector('link[rel="canonical"]');
     const canonicalPath=canonical?new URL(canonical.href).pathname:'';
-    const samePage=canonicalPath===path||!!id&&movieId(canonicalPath)===id;
-    const displayed=(samePage&&document.querySelector('meta[property="og:title"]')?.content)||document.title;
-    const pageTitle=clean(displayed.replace(/\s*[|–—-]\s*(?:Watch Free(?: on)?\s*(?:\|\s*)?)?Cinejoy\s*$/i,'')
-      .replace(/\s*\(\d{4}\)\s*$/,''),180);
-    const title=selected||((samePage||titleRoute(path))&&!/^cinejoy$/i.test(pageTitle)?pageTitle:'');
+    const pageTitle=titleText(meta('meta[property="og:title"]')||document.title);
+    const detailTitle=pageTitle&&!/^cinejoy$/i.test(pageTitle)?pageTitle:'';
+    const canonicalKey=movieKey(canonicalPath);
+    const canonicalMatches=!key||!canonicalKey||key===canonicalKey;
+    const catalogId=key||canonicalKey;
+    const candidates=catalogPath===path?[...catalog.values()]:[];
+    const catalogRecord=((catalogPath===path||key&&key===movieKey(catalogPath))&&catalogId&&catalog.get(catalogId))||
+      candidates.find(item=>matchesTitle(item.title,selected||detailTitle));
+    const record=catalogRecord&&(!selected||matchesTitle(catalogRecord.title,selected))?catalogRecord:null;
+    const title=selected||record?.title||(canonicalMatches?detailTitle:'');
     if(!title)return undefined;
-    const matchesPage=titleRoute(path)&&(!selected||selected.toLowerCase()===pageTitle.toLowerCase());
-    if(!matchesPage)return {path,title,summary:'',durationMinutes:0,poster:''};
-    const overview=document.querySelector('p.leading-relaxed.line-clamp-3, p.leading-relaxed.text-white\\/70');
-    const runtime=[...document.querySelectorAll('span,dt')].find(e=>e.textContent.trim()==='Runtime');
+
+    const visibleTitleImage=[...document.querySelectorAll('img[alt][src]')]
+      .find(img=>matchesTitle(img.alt,title)&&visible(img)&&thumbnail(img.currentSrc||img.src));
+    const matchesPage=titleRoute(path)&&canonicalMatches&&
+      (!!record||!selected||matchesTitle(selected,detailTitle)||!!visibleTitleImage);
+    if(!matchesPage)return {path,title,summary:record?.summary||'',durationMinutes:record?.durationMinutes||0,poster:record?.poster||''};
+    const overview=[...document.querySelectorAll('[itemprop="description"], p.line-clamp-3, p.leading-relaxed.text-white\\/70')]
+      .find(element=>visible(element)&&clean(element.textContent,2500).length>20);
+    const runtime=[...document.querySelectorAll('span,dt')].find(e=>e.textContent.trim()==='Runtime'&&visible(e));
     const time=/^(?:(\d+)\s*h\s*)?(?:(\d+)\s*m)?/.exec(runtime?.nextElementSibling?.textContent?.trim()||'');
-    return {path,title,summary:clean(overview?.textContent,2500),
-      durationMinutes:Number(time?.[1]||0)*60+Number(time?.[2]||0),poster:''};
+    return {path,title,summary:record?.summary||clean(overview?.textContent||meta('meta[property="og:description"]')||meta('meta[name="description"]'),2500),
+      durationMinutes:record?.durationMinutes||Number(time?.[1]||0)*60+Number(time?.[2]||0),
+      poster:record?.poster||thumbnail(meta('meta[property="og:image"]'))||thumbnail(meta('meta[name="twitter:image"]'))||
+        thumbnail(visibleTitleImage?.currentSrc||visibleTitleImage?.src)};
   }
   // Android can receive an attachment directly after asynchronous provider selection,
   // without a window.open call attached to the original Download button click.
@@ -139,7 +172,7 @@
     const icon=document.createElementNS('http://www.w3.org/2000/svg','svg');icon.setAttribute('viewBox','0 0 24 24');icon.setAttribute('width','22');icon.setAttribute('height','22');icon.setAttribute('fill','none');icon.setAttribute('stroke','currentColor');icon.setAttribute('stroke-width','1.8');icon.setAttribute('stroke-linecap','round');icon.setAttribute('aria-hidden','true');icon.style.flexShrink='0';const sourceIcon=settings.querySelector('svg');if(sourceIcon){const size=getComputedStyle(sourceIcon);if(size.width)icon.style.width=size.width;if(size.height)icon.style.height=size.height;}
     const path=document.createElementNS('http://www.w3.org/2000/svg','path');path.setAttribute('d',drawing);icon.append(path);
     const label=document.createElement('span');label.textContent=title;entry.append(icon,label);
-    entry.addEventListener('click',event=>{event.preventDefault();event.stopImmediatePropagation();lastMenuTrigger=entry;send({type:action});});
+    entry.addEventListener('click',event=>{event.preventDefault();event.stopImmediatePropagation();lastMenuTrigger=entry;send({type:action,movie:action==='downloads'?movieMetadata():undefined});});
     entry.addEventListener('pointerenter',()=>entry.style.background='rgba(255,255,255,.08)');entry.addEventListener('pointerleave',()=>entry.style.background='transparent');
     entry.addEventListener('focus',()=>entry.style.outline='2px solid currentColor');entry.addEventListener('blur',()=>{entry.style.outline='none';entry.style.background='transparent';});
     return entry;

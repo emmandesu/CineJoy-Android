@@ -1,6 +1,8 @@
 package pk.cinejoy.app;
 
 import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertNull;
+import static org.junit.Assert.assertSame;
 
 import org.json.JSONObject;
 import org.junit.Test;
@@ -32,5 +34,22 @@ public final class DownloadMetadataTest {
                 .put("title", "../../A: Movie?").put("poster", "/../../cover.jpg"));
         assertEquals("A Movie", movie.filename("https://provider.example/download", "", null, "application/octet-stream"));
         assertEquals("", movie.poster);
+    }
+
+    @Test public void aTrustedMovieSelectionCanBeEnrichedOnlyFromItsOwnPage() throws Exception {
+        JSONObject selection = new JSONObject().put("path", "/movie/694-the-shining").put("title", "The Shining");
+        DownloadMetadata selected = DownloadMetadata.fromTrustedPage(selection);
+        JSONObject details = new JSONObject(selection.toString()).put("title", "The Shining (1980)")
+                .put("durationMinutes", 144).put("summary", "A family stays at the Overlook Hotel.")
+                .put("poster", "/shining.jpg");
+        DownloadMetadata merged = DownloadMetadata.enrich(selected, DownloadMetadata.fromTrustedPage(details));
+        assertEquals("The Shining", merged.title);
+        assertEquals("A family stays at the Overlook Hotel.", merged.summary);
+        assertEquals("/shining.jpg", merged.poster);
+        assertEquals(8_640_000, merged.durationMs);
+        assertEquals("https://cinejoy.pk/movie/694-the-shining", merged.pageUrl());
+        assertSame(selected, DownloadMetadata.enrich(selected,
+                DownloadMetadata.fromTrustedPage(details.put("path", "/movie/999"))));
+        assertNull(DownloadMetadata.fromTrustedPage(details.put("path", "//another.example/movie/694")));
     }
 }
