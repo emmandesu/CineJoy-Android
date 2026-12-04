@@ -104,7 +104,11 @@
     "version": "1.1.0",
     "license": "Apache-2.0/MIT",
     "repository": "https://github.com/emk/cesu8-rs",
-    "licenseFiles": []
+    "licenseFiles": [
+      "cesu8-1.1.0/COPYRIGHT-RUST.txt",
+      "cesu8-1.1.0/LICENSE-APACHE",
+      "cesu8-1.1.0/LICENSE-MIT"
+    ]
   },
   {
     "name": "cfg-if",
@@ -548,7 +552,10 @@
     "version": "0.4.1",
     "license": "MIT OR Apache-2.0",
     "repository": "https://github.com/jni-rs/jni-sys",
-    "licenseFiles": []
+    "licenseFiles": [
+      "jni-sys-macros-0.4.1/LICENSE-APACHE",
+      "jni-sys-macros-0.4.1/LICENSE-MIT"
+    ]
   },
   {
     "name": "js-sys",
@@ -723,7 +730,11 @@
     "version": "6.0.0",
     "license": "MIT OR Apache-2.0 OR LGPL-2.1-or-later",
     "repository": "https://github.com/r-efi/r-efi",
-    "licenseFiles": []
+    "licenseFiles": [
+      "r-efi-6.0.0/AUTHORS",
+      "r-efi-6.0.0/LICENSE-APACHE",
+      "r-efi-6.0.0/LICENSE-LGPL-2.1"
+    ]
   },
   {
     "name": "rand",

@@ -394,7 +394,14 @@ public class MainActivity extends Activity {
         if(appSheet!=null&&appSheet.isShowing())appSheet.dismiss();appSheet=sheet;sheet.show();
     }
     private void about(){
-        showSheet(GlassUi.message(this,"About CineJoy","Version "+BuildConfig.VERSION_NAME+" · Rust core",GlassUi.ATTRIBUTION+"\n\n"+CREDIT+"\n\n"+RustCore.info()+"\n\nIntro data provided by IntroDB (introdb.app). Flag images from FlagsAPI (flagsapi.com).","Done",null));
+        Dialog sheet=GlassUi.sheet(this,"About CineJoy","Version "+BuildConfig.VERSION_NAME+" · Rust core");
+        LinearLayout content=GlassUi.content(sheet);
+        TextView description=GlassUi.label(this,GlassUi.ATTRIBUTION+"\n\n"+CREDIT+"\n\n"+RustCore.info(),14,GlassUi.MUTED,false);
+        description.setTextIsSelectable(true);content.addView(description,new LinearLayout.LayoutParams(-1,-2));
+        GlassUi.gap(content,16);
+        content.addView(GlassUi.pillAction(this,"info","Licenses & credits",true,
+                ()->new LicenseCredits(this,this::showSheet,this::about).show()),new LinearLayout.LayoutParams(-1,-2));
+        showSheet(sheet);
     }
     private void toolsMenu(){
         if(destroyed)return;

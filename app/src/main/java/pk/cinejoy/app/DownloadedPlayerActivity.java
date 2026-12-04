@@ -131,7 +131,7 @@ public final class DownloadedPlayerActivity extends Activity {
         playerView.setUseController(false);
         playerView.setShutterBackgroundColor(Color.BLACK);
         root.addView(playerView, new FrameLayout.LayoutParams(-1, -1));
-        controls = new OfflinePlayerControls(this, title, this::goBack, this::external,
+        controls = new OfflinePlayerControls(this, title, this::goBack,
                 () -> setFullscreen(!fullscreen), () -> showTracks(C.TRACK_TYPE_TEXT), this::settings);
         root.addView(controls, new FrameLayout.LayoutParams(-1, -1));
         ViewCompat.setOnApplyWindowInsetsListener(root, (view, windowInsets) -> {
@@ -259,6 +259,7 @@ public final class DownloadedPlayerActivity extends Activity {
         Dialog dialog = sheet("Playback settings");
         option(dialog, "sliders", "Playback speed", false, this::showSpeeds);
         option(dialog, "activity", "Audio track", false, () -> showTracks(C.TRACK_TYPE_AUDIO));
+        option(dialog, "external", "Play in external player", false, this::external);
         dialog.show();
     }
 

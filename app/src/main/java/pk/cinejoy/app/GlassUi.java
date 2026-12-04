@@ -195,6 +195,7 @@ final class GlassUi {
                 case "pause":line(c,9,5,9,19);line(c,15,5,15,19);break;
                 case "play":path(c,8,4,20,12,8,20,8,4);break;
                 case "play-solid":p.setStyle(Paint.Style.FILL);path(c,7,3,21,12,7,21,7,3);p.setStyle(Paint.Style.STROKE);break;
+                case "pause-solid":p.setStyle(Paint.Style.FILL);c.drawRoundRect(6,3,10,21,1,1,p);c.drawRoundRect(14,3,18,21,1,1,p);p.setStyle(Paint.Style.STROKE);break;
                 case "skip-back":c.drawArc(4,4,20,20,200,310,false,p);path(c,4,3,4,10,11,10);break;
                 case "skip-forward":c.drawArc(4,4,20,20,230,-310,false,p);path(c,20,3,20,10,13,10);break;
                 case "fullscreen":path(c,3,9,3,3,9,3);path(c,15,3,21,3,21,9);path(c,3,15,3,21,9,21);path(c,15,21,21,21,21,15);break;

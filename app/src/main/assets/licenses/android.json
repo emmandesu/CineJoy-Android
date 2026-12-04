@@ -1,0 +1,138 @@
+[
+  {
+    "name": "AndroidX WebKit",
+    "credit": "Android Open Source Project",
+    "license": "Apache-2.0",
+    "repository": "https://android.googlesource.com/platform/frameworks/support/",
+    "components": [
+      "androidx.webkit:webkit:1.14.0"
+    ],
+    "licenseFiles": [
+      "Apache-2.0.txt"
+    ]
+  },
+  {
+    "name": "AndroidX Media3",
+    "credit": "Android Open Source Project",
+    "license": "Apache-2.0",
+    "repository": "https://github.com/androidx/media",
+    "components": [
+      "androidx.media3:media3-common:1.11.1",
+      "androidx.media3:media3-container:1.11.1",
+      "androidx.media3:media3-database:1.11.1",
+      "androidx.media3:media3-datasource:1.11.1",
+      "androidx.media3:media3-decoder:1.11.1",
+      "androidx.media3:media3-exoplayer:1.11.1",
+      "androidx.media3:media3-extractor:1.11.1",
+      "androidx.media3:media3-ui:1.11.1"
+    ],
+    "licenseFiles": [
+      "Apache-2.0.txt"
+    ]
+  },
+  {
+    "name": "AndroidX support libraries",
+    "credit": "Android Open Source Project",
+    "license": "Apache-2.0",
+    "repository": "https://android.googlesource.com/platform/frameworks/support/",
+    "components": [
+      "androidx.annotation:annotation-experimental:1.4.1",
+      "androidx.annotation:annotation-jvm:1.8.1",
+      "androidx.annotation:annotation:1.8.1",
+      "androidx.arch.core:core-common:2.1.0",
+      "androidx.arch.core:core-runtime:2.1.0",
+      "androidx.collection:collection:1.0.0",
+      "androidx.concurrent:concurrent-futures:1.0.0",
+      "androidx.core:core-ktx:1.5.0",
+      "androidx.core:core:1.7.0",
+      "androidx.customview:customview-poolingcontainer:1.0.0",
+      "androidx.customview:customview:1.0.0",
+      "androidx.exifinterface:exifinterface:1.3.6",
+      "androidx.lifecycle:lifecycle-common:2.3.1",
+      "androidx.lifecycle:lifecycle-runtime:2.3.1",
+      "androidx.recyclerview:recyclerview:1.3.0",
+      "androidx.versionedparcelable:versionedparcelable:1.1.1"
+    ],
+    "licenseFiles": [
+      "Apache-2.0.txt"
+    ]
+  },
+  {
+    "name": "OkHttp",
+    "credit": "Square and contributors",
+    "license": "Apache-2.0",
+    "repository": "https://github.com/square/okhttp",
+    "components": [
+      "com.squareup.okhttp3:okhttp:4.12.0"
+    ],
+    "licenseFiles": [
+      "Apache-2.0.txt"
+    ]
+  },
+  {
+    "name": "Okio",
+    "credit": "Square and contributors",
+    "license": "Apache-2.0",
+    "repository": "https://github.com/square/okio",
+    "components": [
+      "com.squareup.okio:okio-jvm:3.6.0",
+      "com.squareup.okio:okio:3.6.0"
+    ],
+    "licenseFiles": [
+      "Apache-2.0.txt"
+    ]
+  },
+  {
+    "name": "Kotlin standard library",
+    "credit": "JetBrains and contributors",
+    "license": "Apache-2.0",
+    "repository": "https://github.com/JetBrains/kotlin",
+    "components": [
+      "org.jetbrains.kotlin:kotlin-stdlib-common:2.2.10",
+      "org.jetbrains.kotlin:kotlin-stdlib-jdk7:1.9.10",
+      "org.jetbrains.kotlin:kotlin-stdlib-jdk8:1.9.10",
+      "org.jetbrains.kotlin:kotlin-stdlib:2.2.10"
+    ],
+    "licenseFiles": [
+      "Apache-2.0.txt"
+    ]
+  },
+  {
+    "name": "JetBrains Annotations",
+    "credit": "JetBrains and contributors",
+    "license": "Apache-2.0",
+    "repository": "https://github.com/JetBrains/java-annotations",
+    "components": [
+      "org.jetbrains:annotations:13.0"
+    ],
+    "licenseFiles": [
+      "Apache-2.0.txt"
+    ]
+  },
+  {
+    "name": "Guava",
+    "credit": "Google and contributors",
+    "license": "Apache-2.0",
+    "repository": "https://github.com/google/guava",
+    "components": [
+      "com.google.guava:failureaccess:1.0.2",
+      "com.google.guava:guava:33.3.1-android",
+      "com.google.guava:listenablefuture:9999.0-empty-to-avoid-conflict-with-guava"
+    ],
+    "licenseFiles": [
+      "Apache-2.0.txt"
+    ]
+  },
+  {
+    "name": "JSpecify",
+    "credit": "JSpecify authors",
+    "license": "Apache-2.0",
+    "repository": "https://github.com/jspecify/jspecify",
+    "components": [
+      "org.jspecify:jspecify:1.0.0"
+    ],
+    "licenseFiles": [
+      "Apache-2.0.txt"
+    ]
+  }
+]

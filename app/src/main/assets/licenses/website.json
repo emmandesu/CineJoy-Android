@@ -1,0 +1,59 @@
+[
+  {
+    "name": "HLS.js",
+    "version": "1.6.15 and 1.6.16",
+    "credit": "Dailymotion, video-dev contributors, and Brightcove",
+    "license": "Apache-2.0",
+    "repository": "https://github.com/video-dev/hls.js",
+    "licenseFiles": [
+      "HLS.js.txt",
+      "Apache-2.0.txt"
+    ]
+  },
+  {
+    "name": "Shaka Player",
+    "version": "4.16.34",
+    "credit": "Google and contributors",
+    "license": "Apache-2.0 and bundled notices",
+    "repository": "https://github.com/shaka-project/shaka-player",
+    "licenseFiles": [
+      "Shaka-Player.txt"
+    ]
+  },
+  {
+    "name": "Svelte",
+    "credit": "Svelte contributors",
+    "license": "MIT",
+    "repository": "https://github.com/sveltejs/svelte",
+    "licenseFiles": [
+      "Svelte.txt"
+    ]
+  },
+  {
+    "name": "SvelteKit",
+    "credit": "SvelteKit contributors",
+    "license": "MIT",
+    "repository": "https://github.com/sveltejs/kit",
+    "licenseFiles": [
+      "SvelteKit.txt"
+    ]
+  },
+  {
+    "name": "Lucide",
+    "credit": "Lucide contributors and Cole Bemis",
+    "license": "ISC and MIT",
+    "repository": "https://github.com/lucide-icons/lucide",
+    "licenseFiles": [
+      "Lucide.txt"
+    ]
+  },
+  {
+    "name": "Tailwind CSS",
+    "credit": "Tailwind Labs and contributors",
+    "license": "MIT",
+    "repository": "https://github.com/tailwindlabs/tailwindcss",
+    "licenseFiles": [
+      "Tailwind-CSS.txt"
+    ]
+  }
+]

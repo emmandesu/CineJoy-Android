@@ -13,6 +13,13 @@ files remain intact. This project is an independent integration requested for th
 it does not claim official endorsement or ownership of the site, branding or media.
 No films, episode files, user accounts or credentials are included.
 
+The snapshot contains HLS.js 1.6.15 and 1.6.16 (Apache-2.0), Shaka Player 4.16.34
+(Apache-2.0 and its upstream notices), Svelte and SvelteKit (MIT), Lucide and Feather
+icons (ISC and MIT), and Tailwind CSS utilities (MIT). The installed app shows the
+identified website credits and license texts in **App tools → About → Licenses & credits**.
+The website snapshot uses HLS.js in the WebView's browser runtime. Media3 handles local
+offline playback.
+
 ## Build tools
 
 - Official Gradle wrapper 8.11.1: Apache License 2.0.
@@ -45,12 +52,13 @@ A license copy is included in `gradle/LICENSE-Gradle.txt`.
 The displayed EMFLO copyright credit does not change existing third-party licenses or
 the MIT permissions supplied with the original integration source.
 
-## Asset-update transport (2.5.1)
+## Android HTTP transport
 
-OkHttp 4.12.0 and okhttp-dnsoverhttps 4.12.0 by Square use Apache License 2.0.
+OkHttp 4.12.0 by Square uses Apache License 2.0.
 Source: https://github.com/square/okhttp/tree/parent-4.12.0
-Okio 3.6.0 and Kotlin standard library 1.9.10 are transitive runtime dependencies under
-Apache License 2.0. Their upstream notices apply.
+Okio 3.6.0 and Kotlin standard library 2.2.10, with Kotlin compatibility modules 1.9.10,
+are transitive runtime dependencies under Apache License 2.0. The in-app list also
+identifies the resolved AndroidX support libraries, Guava, JetBrains Annotations, and JSpecify.
 https://github.com/square/okio and https://github.com/JetBrains/kotlin
 
 The optional resolver is Cloudflare's public DNS-over-HTTPS service:

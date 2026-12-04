@@ -4,7 +4,7 @@
 
 CineJoy Android is an independent client by **EMFLO** for the CineJoy website. It combines Android System WebView with a Rust core for secure DNS, URL handling, and asset verification. The website provides the catalogue, accounts, and player.
 
-[Download v3.0.15](../../releases/tag/v3.0.15) · [Source ZIP v3.0.15](../../archive/refs/tags/v3.0.15.zip) · [Report an issue](../../issues) · [Build guide](#build-from-source) · [MIT license](LICENSE)
+[Download v3.0.16](../../releases/tag/v3.0.16) · [Source ZIP v3.0.16](../../archive/refs/tags/v3.0.16.zip) · [Report an issue](../../issues) · [Build guide](#build-from-source) · [MIT license](LICENSE)
 
 ### Downloads
 
@@ -12,9 +12,9 @@ Requires Android 8.0 or later. The app targets Android 16 (API 36). Install one 
 
 | APK | Device |
 | --- | --- |
-| [arm64-v8a](../../releases/download/v3.0.15/CineJoy-3.0.15-arm64-v8a.apk) | Most current Android phones, including Xiaomi 13 Ultra |
-| [armeabi-v7a](../../releases/download/v3.0.15/CineJoy-3.0.15-armeabi-v7a.apk) | Android devices that require 32-bit ARM |
-| [x86_64](../../releases/download/v3.0.15/CineJoy-3.0.15-x86_64.apk) | 64-bit Intel/AMD Android devices and emulators |
+| [arm64-v8a](../../releases/download/v3.0.16/CineJoy-3.0.16-arm64-v8a.apk) | Most current Android phones, including Xiaomi 13 Ultra |
+| [armeabi-v7a](../../releases/download/v3.0.16/CineJoy-3.0.16-armeabi-v7a.apk) | Android devices that require 32-bit ARM |
+| [x86_64](../../releases/download/v3.0.16/CineJoy-3.0.16-x86_64.apk) | 64-bit Intel/AMD Android devices and emulators |
 
 Each APK contains the corresponding Rust library. The release also includes the libraries as separate ZIP files and SHA-256 checksums. To check your device's ABI, run `adb shell getprop ro.product.cpu.abilist`.
 
@@ -46,9 +46,13 @@ Open the **gear menu → Downloads** to see saved files and active transfers. Th
 
 The provider popup and the initial link check use **App tools → Connection → DNS & connection**. When WebView reaches a downloadable file, CineJoy passes its URL to Android Download Manager without another probe. Android Download Manager owns the background transfer and uses Android's network settings.
 
+### Licenses and credits
+
+Open **App tools → About → Licenses & credits** for the app license, website credits, Android libraries, and Rust crate notices. The notices are available offline. See [Third-party notices](THIRD_PARTY_NOTICES.md) for source details.
+
 ### Build from source
 
-Use the [v3.0.15 source archive](../../archive/refs/tags/v3.0.15.zip) for the code in the released APKs, or open [the main branch](../../tree/main) for the latest changes.
+Use the [v3.0.16 source archive](../../archive/refs/tags/v3.0.16.zip) for the code in the released APKs, or open [the main branch](../../tree/main) for the latest changes.
 
 Install JDK 17, Python 3, Rust via rustup, and Android SDK platform 36, build tools 35.0.0, and NDK 29.0.14206865. Set `ANDROID_HOME` or configure the SDK in Android Studio.
 
