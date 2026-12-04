@@ -5,6 +5,7 @@ import androidx.webkit.WebViewCompat;
 import androidx.webkit.WebViewFeature;
 import java.util.Arrays;
 import java.util.HashSet;
+import java.util.function.Consumer;
 import org.json.JSONObject;
 
 /** Installed before navigation; never exposes a Java object to untrusted frames. */
@@ -44,6 +45,21 @@ final class SiteBridge {
         });
         available=true;
         if(early())WebViewCompat.addDocumentStartJavaScript(web,script,origins);
+    }
+    void movieForDownload(String page, DownloadMetadata supplied, Consumer<DownloadMetadata> result) {
+        if (supplied != null || !NavigationPolicy.trusted(page)) {
+            result.accept(supplied);
+            return;
+        }
+        web.evaluateJavascript("typeof window.__cinejoyDownloadMovie==='function'?window.__cinejoyDownloadMovie():null",
+                value -> {
+                    DownloadMetadata movie = null;
+                    if (page.equals(web.getUrl()) && value != null && value.startsWith("{") && value.length() <= 8192) {
+                        try { movie = DownloadMetadata.fromPage(new JSONObject(value), page); }
+                        catch (org.json.JSONException ignored) { }
+                    }
+                    result.accept(movie);
+                });
     }
     private boolean early(){return WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT);}
     void disconnect(){status=available?"Waiting for website":"Update Android System WebView";}

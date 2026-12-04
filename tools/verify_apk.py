@@ -16,11 +16,11 @@ with zipfile.ZipFile(path) as apk:
     # Catch a stale incremental DEX even when the new manifest/version was packaged.
     for cls in ('AuthPolicy','AuthSession','BrowserLinks','AuthWindow','ReleaseAnnouncement','SubtitleBridge','SubtitlePolicy','LogCoalescer','AppNetwork','AppDnsResolver','LocalDnsProxy','NetworkUi','SiteBridge','PublicResources','PublicResourcePolicy','PopupPolicy','RustCore','StartupGate','StartupSplash','AppToolsPage','WinkingLogoView'):
         assert ('Lpk/cinejoy/app/'+cls+';').encode() in dex,'Missing compiled class: '+cls
-    assert b'3.0.10-download-library' in dex
+    assert b'3.0.11-download-progress' in dex
     assert b'Lpk/cinejoy/app/DownloadProbe;' in dex
     for cls in ('AppUpdateUi', 'GitHubUpdates'):
         assert ('Lpk/cinejoy/app/'+cls+';').encode() in dex, 'Missing compiled updater class: '+cls
-    for cls in ('DownloadLibrary', 'DownloadMetadata', 'DownloadedPlayerActivity'):
+    for cls in ('DownloadLibrary', 'DownloadMetadata', 'DownloadService', 'ManagedDownloads', 'DownloadRanges', 'DownloadTransfer', 'DownloadedPlayerActivity'):
         assert ('Lpk/cinejoy/app/'+cls+';').encode() in dex, 'Missing download playback class: '+cls
     assert b'Landroidx/media3/exoplayer/ExoPlayer;' in dex
     assert b'Landroidx/media3/datasource/ContentDataSource;' in dex

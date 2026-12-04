@@ -53,6 +53,7 @@ final class DownloadLibrary {
         final long id;
         final Uri uri;
         final String title;
+        final String filename;
         final String mime;
         final int status;
         final int reason;
@@ -67,6 +68,7 @@ final class DownloadLibrary {
             this.id = id;
             this.uri = uri;
             this.title = movie == null ? title : movie.title;
+            filename = title;
             this.mime = mime;
             this.status = status;
             this.reason = reason;
@@ -140,6 +142,17 @@ final class DownloadLibrary {
                 }
             }
         }
+        for (ManagedDownloads.Job job : ManagedDownloads.get(context).entries()) {
+            Bitmap cover = job.movie == null ? null : cover(job.id);
+            if (job.state == DownloadManager.STATUS_SUCCESSFUL) {
+                Metadata info = fileMetadata(job.uri, job.name, job.mime, job.total, 0, job.movie);
+                if (info != null) entries.add(new Entry(job.id, job.uri, job.name, info.mime, job.state,
+                        0, info.size, info.size, info.durationMs, job.movie, cover));
+            } else {
+                entries.add(new Entry(job.id, null, job.name, job.mime, job.state, job.reason,
+                        job.bytes, job.total, -1, job.movie, cover));
+            }
+        }
         for (String saved : preferences.getStringSet(PICKED_FILES, Collections.emptySet())) {
             if (Thread.currentThread().isInterrupted()) break;
             Uri uri = Uri.parse(saved);
@@ -190,6 +203,15 @@ final class DownloadLibrary {
 
     void rememberMovie(long id, DownloadMetadata movie) {
         preferences.edit().putString("movie-" + id, movie.json()).apply();
+    }
+
+    String failedAddress(long id) {
+        try (Cursor cursor = manager.query(new DownloadManager.Query().setFilterById(id))) {
+            if (cursor == null || !cursor.moveToFirst() || number(cursor, DownloadManager.COLUMN_STATUS)
+                    != DownloadManager.STATUS_FAILED) return null;
+            String url = text(cursor, DownloadManager.COLUMN_URI, null);
+            return DownloadProbe.https(url) == null ? null : url;
+        }
     }
 
     private DownloadMetadata movie(long id) {

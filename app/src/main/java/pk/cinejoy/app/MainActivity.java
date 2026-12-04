@@ -75,7 +75,7 @@ public class MainActivity extends Activity {
         if(state==null&&!liveMode&&bundle.pending())bundle.apply();
         announcement=new ReleaseAnnouncement(this,state!=null&&state.getBoolean("release-shown",false));
         try{readinessScript=bundle.read("android-ready.js");}catch(java.io.IOException e){throw new IllegalStateException("Missing readiness script",e);}
-        buildViews();downloads=new Downloads(this,logs,appNetwork);configureWebView();watchConnectivity();
+        buildViews();downloads=new Downloads(this,logs,appNetwork,()->web.getSettings().getUserAgentString(),this::open);configureWebView();watchConnectivity();
         diagnosticUi=new DiagnosticsUi(this,logs,bundle,()->{if(debugBridge!=null)debugBridge.sync();},()->{setLive(false);open(currentUrl);},this::networkSettings);
         appUpdates = new AppUpdateUi(this, this::scheduleAnnouncement);
         updatePromptShown = state != null && state.getBoolean("update-prompt-shown");
@@ -84,8 +84,8 @@ public class MainActivity extends Activity {
         try{subtitleBridge=new SubtitleBridge(web,logs,bundle.read("android-subtitles.js"));}catch(java.io.IOException e){logs.record("ERROR","subtitle","Missing subtitle adapter");}
         try{siteBridge=new SiteBridge(web,bundle.read("android-site.js"),new SiteBridge.Listener(){
             public void download(String url,String name,DownloadMetadata movie){
-                takeDownloadMetadata();
-                downloads.offer(url,name,web.getSettings().getUserAgentString(),web.getUrl(),movie);
+                DownloadMetadata pending=takeDownloadMetadata();
+                offerSiteDownload(url,name,movie==null?pending:movie);
             }
             public void downloadIntent(boolean active,DownloadMetadata movie){
                 downloadIntentUntil=active?SystemClock.elapsedRealtime()+2500:0;
@@ -157,7 +157,7 @@ public class MainActivity extends Activity {
                 if(browserLinks.authorize(url))return true;
                 if(AuthPolicy.callbackProvider(url)!=null){handleIncomingLink(url);return true;}
                 if(NavigationPolicy.trusted(url))return false;
-                if(NavigationPolicy.https(url)&&(SystemClock.elapsedRealtime()<downloadIntentUntil||(r.hasGesture()&&DownloadPolicy.fileResponse(null,null,Uri.parse(url).getPath())))){downloads.offer(url,"",v.getSettings().getUserAgentString(),v.getUrl(),takeDownloadMetadata());}
+                if(NavigationPolicy.https(url)&&(SystemClock.elapsedRealtime()<downloadIntentUntil||(r.hasGesture()&&DownloadPolicy.fileResponse(null,null,Uri.parse(url).getPath())))){offerSiteDownload(url,"",takeDownloadMetadata());}
                 else logs.record("WARN","navigation","Blocked unrequested external navigation · gesture="+r.hasGesture()+" · "+PopupPolicy.destination(url));
                 return true;
             }
@@ -237,7 +237,7 @@ public class MainActivity extends Activity {
                         switch(action){
                             case AUTH:browserLinks.authorize(url);break;
                             case AUTH_RETURN:handleIncomingLink(url);break;
-                            case DOWNLOAD:downloads.offer(url,"",web.getSettings().getUserAgentString(),web.getUrl(),takeDownloadMetadata());break;
+                            case DOWNLOAD:offerSiteDownload(url,"",takeDownloadMetadata());break;
                             case IN_APP:open(url);break;
                             default:break; // No toast, dialog, browser launch or change to playback.
                         }
@@ -253,7 +253,19 @@ public class MainActivity extends Activity {
                 ((WebView.WebViewTransport)result.obj).setWebView(popup);result.sendToTarget();handler.postDelayed(()->{if(popups.contains(popup)){logs.record("INFO","popup","Closed empty or unresolved popup after 10 seconds");destroyPopup(popup);}},10000);return true;
             }
         });
-        web.setDownloadListener((url,agent,disposition,mime,size)->downloads.fromWebView(url,agent,disposition,mime,size,web.getUrl(),takeDownloadMetadata()));
+        web.setDownloadListener((url,agent,disposition,mime,size)->{
+            String page=web.getUrl();
+            withDownloadMovie(page,takeDownloadMetadata(),
+                    movie->downloads.fromWebView(url,agent,disposition,mime,size,page,movie));
+        });
+    }
+    private void offerSiteDownload(String url,String name,DownloadMetadata metadata){
+        String page=web.getUrl(),agent=web.getSettings().getUserAgentString();
+        withDownloadMovie(page,metadata,movie->downloads.offer(url,name,agent,page,movie));
+    }
+    private void withDownloadMovie(String page,DownloadMetadata metadata,java.util.function.Consumer<DownloadMetadata> action){
+        if(siteBridge!=null)siteBridge.movieForDownload(page,metadata,movie->{if(!destroyed)action.accept(movie);});
+        else action.accept(metadata);
     }
     private static boolean isAccountSignInRequest(WebResourceRequest request) {
         Uri url = request.getUrl();
@@ -488,13 +500,30 @@ public class MainActivity extends Activity {
     @Override public boolean onKeyLongPress(int key,KeyEvent event){if(key==KeyEvent.KEYCODE_BACK){toolsMenu();return true;}return super.onKeyLongPress(key,event);}
     @Override protected void onSaveInstanceState(Bundle state){super.onSaveInstanceState(state);state.putString("url",currentUrl);state.putBoolean("live",liveMode);state.putBoolean("release-shown",announcement!=null&&announcement.shown());state.putBoolean("update-prompt-shown",updatePromptShown);if(web!=null&&!processingAuthReturn)web.saveState(state);}
     @Override protected void onStart(){super.onStart();if(web!=null)web.onResume();}
-    @Override protected void onResume(){super.onResume();resumed=true;if(browserLinks!=null)browserLinks.resumed();if(web!=null)web.onResume();if(announcement!=null)announcement.foreground(true);scheduleAnnouncement();}
+    @Override protected void onResume(){super.onResume();resumed=true;if(browserLinks!=null)browserLinks.resumed();if(web!=null)web.onResume();if(announcement!=null)announcement.foreground(true);
+        DownloadService.refresh(this);
+        if(downloads!=null){
+            downloads.recordTransferBoundary("App foregrounded");
+            openDownloadsFromNotification(getIntent());
+        }
+        scheduleAnnouncement();}
     @Override protected void onPause(){resumed=false;if(announcement!=null)announcement.foreground(false);super.onPause();}
     @Override protected void onStop(){
+        if(downloads!=null)downloads.recordTransferBoundary("App backgrounded");
         if(web!=null){web.evaluateJavascript("document.querySelectorAll('video,audio').forEach(v=>v.pause())",null);web.onPause();}
         super.onStop();
     }
-    @Override protected void onNewIntent(Intent intent){super.onNewIntent(intent);setIntent(intent);if(networkReady)handleLinkIntent(intent);/* Launcher-only returns keep existing playback. */}
+    private boolean openDownloadsFromNotification(Intent intent){
+        if(intent==null||!DownloadService.OPEN_DOWNLOADS.equals(intent.getAction()))return false;
+        intent.setAction(Intent.ACTION_MAIN);
+        if(announcement!=null)announcement.dismissForPlayback();
+        downloads.show();
+        return true;
+    }
+    @Override protected void onNewIntent(Intent intent){
+        super.onNewIntent(intent);setIntent(intent);
+        if(!openDownloadsFromNotification(intent)&&networkReady)handleLinkIntent(intent);
+    }
     @Override protected void onDestroy(){destroyed=true;if(loading!=null)loading.dispose();if(publicResources!=null)publicResources.close();if(subtitleBridge!=null)subtitleBridge.close();if(browserLinks!=null)browserLinks.close();if(announcement!=null)announcement.close();if(appUpdates!=null)appUpdates.close();if(diagnosticUi!=null)diagnosticUi.close();if(appSheet!=null)appSheet.dismiss();handler.removeCallbacksAndMessages(null);if(siteBridge!=null)siteBridge.disconnect();if(downloads!=null)downloads.close();if(connectivity!=null&&networkCallback!=null)connectivity.unregisterNetworkCallback(networkCallback);for(WebView p:new ArrayList<>(popups))destroyPopup(p);if(custom!=null)hideFullscreen();if(web!=null){body.removeView(web);web.destroy();}ServiceWorkerController.getInstance().setServiceWorkerClient(null);super.onDestroy();}
     @Override protected void onActivityResult(int request,int result,Intent data){super.onActivityResult(request,result,data);if(downloads!=null)downloads.activityResult(request,result,data);if(diagnosticUi!=null)diagnosticUi.result(request,result,data);}
     @Override public void onRequestPermissionsResult(int code,String[] permissions,int[] results){super.onRequestPermissionsResult(code,permissions,results);downloads.permissionResult(code,results);}

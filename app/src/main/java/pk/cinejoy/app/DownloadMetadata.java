@@ -37,6 +37,11 @@ final class DownloadMetadata {
         return movie.title.isEmpty() ? null : movie;
     }
 
+    String pageUrl() {
+        String path = data.optString("path");
+        return path.matches("/(?:watch/)?movie/[0-9]+(?:-[^/?#]+)?/?") ? "https://cinejoy.pk" + path : null;
+    }
+
     String json() { return data.toString(); }
 
     private static String text(JSONObject data, String key, int max) {

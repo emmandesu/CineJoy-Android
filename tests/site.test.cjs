@@ -124,3 +124,17 @@ test('movie DOM fallback reads the synopsis and runtime from the matching detail
      path:'/movie/694-the-shining',title:'The Shining',summary:'At the Overlook Hotel.',durationMinutes:144,poster:''});
  }finally{f.close();}
 });
+
+test('native attachments can recover movie details after the gesture window has closed', async()=>{
+ const payload={id:694,title:'The Shining',runtime:144,overview:'At the Overlook Hotel.',poster_path:'/shining.jpg'};
+ const f=fixture('https://cinejoy.pk/movie/694',true,async()=>({ok:true,clone:()=>({json:async()=>payload})}));
+ try{
+   await f.w.fetch('https://api.themoviedb.org/3/movie/694');
+   await new Promise(resolve=>setTimeout(resolve,0));
+   f.w.history.pushState({},'','/watch/movie/694');
+   assert.equal(f.w.__cinejoyDownloadMovie().title,'The Shining');
+   assert.equal(f.w.__cinejoyDownloadMovie().path,'/watch/movie/694');
+   f.w.history.pushState({},'','/movie/999');
+   assert.equal(f.w.__cinejoyDownloadMovie(),undefined);
+ }finally{f.close();}
+});

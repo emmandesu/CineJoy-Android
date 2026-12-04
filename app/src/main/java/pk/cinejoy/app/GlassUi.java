@@ -182,6 +182,7 @@ final class GlassUi {
                 case "more":c.drawCircle(5,12,1,p);c.drawCircle(12,12,1,p);c.drawCircle(19,12,1,p);break;
                 case "chevron":path(c,9,6,15,12,9,18);break;
                 case "back":path(c,14,5,7,12,14,19);line(c,7,12,21,12);break;
+                case "pause":line(c,9,5,9,19);line(c,15,5,15,19);break;
                 case "play":path(c,8,4,20,12,8,20,8,4);break;
                 case "info":c.drawCircle(12,12,9,p);line(c,12,11,12,17);c.drawCircle(12,7,0.4f,p);break;
                 case "activity":path(c,2,12,7,12,10,5,14,19,17,12,22,12);break;

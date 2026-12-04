@@ -79,7 +79,7 @@ final class DownloadProbe implements AutoCloseable {
         throw new ProtocolException("The provider returned too many redirects");
     }
 
-    private static boolean redirect(int code) {
+    static boolean redirect(int code) {
         return code == 301 || code == 302 || code == 303 || code == 307 || code == 308;
     }
 

@@ -46,17 +46,22 @@
   function movieMetadata(){
     const path=location.pathname,id=movieId(path);
     if(!id)return undefined;
-    if(movie?.path===path)return movie;
+    if(movie&&movieId(movie.path)===id)return {...movie,path};
     const canonical=document.querySelector('link[rel="canonical"]');
     if(!canonical||movieId(new URL(canonical.href).pathname)!==id)return undefined;
-    const title=clean(document.title.replace(/\s+\(\d{4}\)\s*-\s*Watch Free\s*\|\s*Cinejoy$/i,''),180);
-    if(!title||title===document.title)return undefined;
+    const displayed=document.querySelector('meta[property="og:title"]')?.content||document.title;
+    const title=clean(displayed.replace(/\s*[|–—-]\s*(?:Watch Free(?: on)?\s*(?:\|\s*)?)?Cinejoy\s*$/i,'')
+      .replace(/\s*\(\d{4}\)\s*$/,''),180);
+    if(!title||/^cinejoy$/i.test(title))return undefined;
     const overview=document.querySelector('p.leading-relaxed.line-clamp-3, p.leading-relaxed.text-white\\/70');
     const runtime=[...document.querySelectorAll('span,dt')].find(e=>e.textContent.trim()==='Runtime');
     const time=/^(?:(\d+)\s*h\s*)?(?:(\d+)\s*m)?/.exec(runtime?.nextElementSibling?.textContent?.trim()||'');
     return {path,title,summary:clean(overview?.textContent,2500),
       durationMinutes:Number(time?.[1]||0)*60+Number(time?.[2]||0),poster:''};
   }
+  // Android can receive an attachment directly after asynchronous provider selection,
+  // without a window.open call attached to the original Download button click.
+  window.__cinejoyDownloadMovie=movieMetadata;
   let downloadUntil=0, downloadMovie;
   const downloadLabel=e=>/\bdownload\b/i.test((e.getAttribute('aria-label')||'')+' '+(e.title||'')+' '+(e.textContent||'').trim());
   const https=u=>{try{if(u==null||String(u).trim()==='')return null;const x=new URL(u,location.href);return x.protocol==='https:'&&!x.username&&!x.password&&(!x.port||x.port==='443')?x.href:null;}catch(_){return null;}};

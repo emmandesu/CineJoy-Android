@@ -13,13 +13,14 @@ import android.provider.Settings;
 import android.view.Gravity;
 import android.view.View;
 import android.widget.*;
-import java.io.File;
 import java.io.IOException;
 import java.net.ProtocolException;
 import java.net.Proxy;
 import java.net.UnknownHostException;
 import java.util.*;
 import java.util.concurrent.*;
+import java.util.function.Consumer;
+import java.util.function.Supplier;
 import okhttp3.OkHttpClient;
 import okhttp3.Request;
 import okhttp3.Response;
@@ -30,9 +31,13 @@ final class Downloads {
     private final Activity activity;
     private final DebugLog log;
     private final AppNetwork network;
+    private final Supplier<String> userAgent;
+    private final Consumer<String> openPage;
     private final Map<Long,Integer> loggedStates=new HashMap<>();
     private final DownloadManager manager;
     private final DownloadLibrary library;
+    private final ManagedDownloads managed;
+    private long relinkId;
     private final OkHttpClient artwork;
     private final Set<Long> requestedCovers = new HashSet<>();
     private final Handler handler=new Handler(Looper.getMainLooper());
@@ -48,12 +53,15 @@ final class Downloads {
     private String previousUrl="";
     private long previousTime;
     String lastIssue="None";
-    Downloads(Activity activity, DebugLog log, AppNetwork network) {
+    Downloads(Activity activity, DebugLog log, AppNetwork network, Supplier<String> userAgent, Consumer<String> openPage) {
         this.activity = activity;
         this.log = log;
         this.network = network;
+        this.userAgent = userAgent;
+        this.openPage = openPage;
         manager = (DownloadManager) activity.getSystemService(Context.DOWNLOAD_SERVICE);
         library = new DownloadLibrary(activity.getApplicationContext(), manager);
+        managed = ManagedDownloads.get(activity);
         artwork = new OkHttpClient.Builder().dns(network.dns()).proxy(Proxy.NO_PROXY)
                 .followRedirects(false).followSslRedirects(false).callTimeout(10, TimeUnit.SECONDS).build();
     }
@@ -130,7 +138,7 @@ final class Downloads {
         lastIssue = "None";
         showPrompt("Download file?", name,
                 Uri.parse(url).getHost() + " · " + (bytes >= 0 ? size(bytes) : "Size available when the transfer starts")
-                        + "\n\nSaves to Downloads/CineJoy.",
+                        + "\n\nSaves to the CineJoy Downloads library.",
                 "download", "Download", () -> permission(() -> enqueue(url, name, agent, mime, referer, movie)), "Cancel");
     }
 
@@ -173,6 +181,10 @@ final class Downloads {
         }else action.run();
     }
     void permissionResult(int code,int[] result){
+        if (code == 73) {
+            DownloadService.refresh(activity);
+            return;
+        }
         if(code!=71)return;Runnable action=permissionAction;permissionAction=null;
         if(result.length>0&&result[0]==PackageManager.PERMISSION_GRANTED&&action!=null){action.run();return;}
         if(result.length==0)return;
@@ -209,44 +221,71 @@ final class Downloads {
         });
     }
     private void enqueue(String url, String name, String agent, String mime, String referer, DownloadMetadata movie) {
-        try{
-            DownloadManager.Request r=new DownloadManager.Request(Uri.parse(url));
-            r.setTitle(name).setDescription("CineJoy · "+Uri.parse(url).getHost()).setNotificationVisibility(DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED);
-            String folder = "CineJoy/";
-            // Keep the catalog title as the basename. Disambiguate repeated downloads.
-            r.setDestinationInExternalPublicDir(Environment.DIRECTORY_DOWNLOADS,
-                    folder + (movie != null && !destinationTaken(folder + name) ? "" : System.currentTimeMillis() + "-") + name);
-            if(mime!=null)r.setMimeType(mime.split(";")[0]);
-            if(agent!=null)r.addRequestHeader("User-Agent",agent);
-            r.addRequestHeader("Referer",referer);
-            // Never copy login cookies or authorization headers to a third-party redirect chain.
-            long id = manager.enqueue(r);
-            if (movie != null) {
-                library.rememberMovie(id, movie);
-                fetchCover(id, movie);
+        enqueue(url, name, agent, mime, referer, movie, 0);
+    }
+
+    private void enqueue(String url, String name, String agent, String mime, String referer,
+                         DownloadMetadata movie, long replacedId) {
+        try {
+            if (relinkId < 0 && managed.refreshLink(relinkId, url, agent, referer, movie)) {
+                relinkId = 0;
+                DownloadService.refresh(activity);
+                Toast.makeText(activity, "Resuming download.", Toast.LENGTH_SHORT).show();
+                return;
             }
-            log.record("INFO","download","Download Manager transfer enqueued · id "+id);
-            Toast.makeText(activity,"Download started. See notifications or the gear menu → Downloads.",Toast.LENGTH_LONG).show();
-        } catch (RuntimeException e) {
-            lastIssue = "Download enqueue: " + e.getClass().getSimpleName();
+            ManagedDownloads.Job job = managed.enqueue(url, name, agent, mime, referer, movie);
+            if (movie != null) {
+                library.rememberMovie(job.id, movie);
+                fetchCover(job.id, movie);
+            }
+            if (replacedId > 0) library.hideFailure(replacedId);
+            DownloadService.refresh(activity);
+            requestDownloadNotifications();
+            log.record("INFO", "download", "CineJoy transfer enqueued · id " + job.id);
+            Toast.makeText(activity, "Download started. Open Downloads from the gear menu.", Toast.LENGTH_LONG).show();
+        } catch (IOException | RuntimeException error) {
+            lastIssue = "Download enqueue: " + error.getClass().getSimpleName();
             log.record("ERROR", "download", lastIssue);
-            showPrompt("Download could not start", null, "Check your available storage and Android Download Manager.",
-                    "", "", null, "Close");
+            showPrompt("Download could not start", null, "Check your available storage.", "", "", null, "Close");
         }
     }
 
-    private boolean destinationTaken(String name) {
-        File target = new File(Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS), name);
-        if (target.exists()) return true;
-        String uri = Uri.fromFile(target).toString();
-        try (android.database.Cursor records = manager.query(new DownloadManager.Query())) {
-            if (records == null) return false;
-            int localUri = records.getColumnIndex(DownloadManager.COLUMN_LOCAL_URI);
-            while (localUri >= 0 && records.moveToNext()) {
-                if (uri.equals(records.getString(localUri))) return true;
+    private void requestDownloadNotifications() {
+        if (Build.VERSION.SDK_INT >= 33 && activity.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS)
+                != PackageManager.PERMISSION_GRANTED) {
+            SharedPreferences settings = activity.getPreferences(Context.MODE_PRIVATE);
+            if (!settings.getBoolean("asked-download-notifications", false)) {
+                settings.edit().putBoolean("asked-download-notifications", true).apply();
+                activity.requestPermissions(new String[]{Manifest.permission.POST_NOTIFICATIONS}, 73);
             }
-            return false;
         }
+    }
+
+    void recordTransferBoundary(String state) {
+        if (closed || !log.enabled()) return;
+        libraryWorker.execute(() -> {
+            long recent = System.currentTimeMillis() - TimeUnit.HOURS.toMillis(1);
+            for (ManagedDownloads.Job job : managed.entries()) {
+                if (job.state != DownloadManager.STATUS_SUCCESSFUL) log.record("INFO", "download-state",
+                        state + " · id " + job.id + " · status " + job.state + " · reason " + job.reason
+                                + " · bytes " + job.bytes + "/" + job.total);
+            }
+            try (android.database.Cursor rows = manager.query(new DownloadManager.Query().setFilterByStatus(
+                    DownloadManager.STATUS_PENDING | DownloadManager.STATUS_RUNNING
+                            | DownloadManager.STATUS_PAUSED | DownloadManager.STATUS_FAILED))) {
+                if (rows == null) return;
+                while (rows.moveToNext()) {
+                    DownloadTransfer transfer = new DownloadTransfer(rows);
+                    if (transfer.failed() && DownloadTransfer.number(rows,
+                            DownloadManager.COLUMN_LAST_MODIFIED_TIMESTAMP) < recent) continue;
+                    log.record("INFO", "download-state", state + " · id " + transfer.id + " · status "
+                            + transfer.status + " · reason " + transfer.reason + " · bytes "
+                            + transfer.bytes + "/" + transfer.total);
+                }
+            } catch (RuntimeException unavailable) {
+                log.record("WARN", "download-state", "Transfer state unavailable · " + state);
+            }
+        });
     }
 
     private void fetchCover(long id, DownloadMetadata movie) {
@@ -461,6 +500,13 @@ final class Downloads {
             try { activity.startActivity(new Intent(DownloadManager.ACTION_VIEW_DOWNLOADS)); }
             catch (ActivityNotFoundException ignored) { }
         }), new LinearLayout.LayoutParams(-1, -2));
+        GlassUi.gap(files, 10);
+        files.addView(GlassUi.pillAction(activity, "sliders", "Download notifications", false, () -> {
+            try {
+                activity.startActivity(new Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS)
+                        .putExtra(Settings.EXTRA_APP_PACKAGE, activity.getPackageName()));
+            } catch (ActivityNotFoundException ignored) { }
+        }), new LinearLayout.LayoutParams(-1, -2));
         screen.setOnDismissListener(ignored -> {
             if (dialog == screen) dialog = null;
             if (onClose != null && !closed) onClose.run();
@@ -603,9 +649,7 @@ final class Downloads {
                     "id " + entry.id + " · status " + entry.status + " · reason " + entry.reason);
         }
         LinearLayout card = card(list);
-        String state = entry.failed() ? "Failed · " + failure(entry.reason)
-                : entry.status == DownloadManager.STATUS_PAUSED ? "Waiting for network or retry"
-                : entry.status == DownloadManager.STATUS_PENDING ? "Queued" : "Downloading";
+        String state = DownloadTransfer.status(entry.status, entry.reason);
         int percent = DownloadPolicy.percent(entry.bytes, entry.size);
         String progress = size(entry.bytes) + (entry.size > 0 ? " / " + size(entry.size) : "");
         if (percent >= 0 && !entry.failed()) progress += " · " + percent + "%";
@@ -621,11 +665,59 @@ final class Downloads {
             card.addView(bar, new LinearLayout.LayoutParams(-1, GlassUi.dp(activity, 18)));
         }
         GlassUi.gap(card, 8);
-        card.addView(GlassUi.pillAction(activity, "close", entry.failed() ? "Remove from list" : "Cancel download",
+        if (entry.id < 0 && entry.reason == ManagedDownloads.CANCELLING) return;
+        String page = entry.movie == null ? null : entry.movie.pageUrl();
+        if (entry.id < 0 && (entry.status == DownloadManager.STATUS_RUNNING || entry.status == DownloadManager.STATUS_PENDING)) {
+            transferAction(card, "pause", "Pause download", () -> managed.pause(entry.id));
+        } else if (entry.id < 0 && entry.status == DownloadManager.STATUS_PAUSED) {
+            transferAction(card, "play", "Resume download", () -> resume(entry.id, false));
+        } else if (entry.failed() && DownloadTransfer.expiredLink(entry.reason) && page != null) {
+            transferAction(card, "external", "Get a fresh link", () -> {
+                relinkId = entry.id;
+                openDownloadPage(page);
+            });
+        } else if (entry.failed() && entry.reason != DownloadManager.ERROR_INSUFFICIENT_SPACE) {
+            transferAction(card, "reload", "Restart download", () -> retry(entry, page));
+        }
+        card.addView(GlassUi.pillAction(activity, "close", entry.failed() && entry.id > 0 ? "Remove from list" : "Cancel download",
                 false, () -> {
-                    if (entry.failed()) library.hideFailure(entry.id);
+                    if (entry.failed() && entry.id > 0) library.hideFailure(entry.id);
                     else confirmCancel(entry);
                 }), new LinearLayout.LayoutParams(-1, -2));
+    }
+
+    private void transferAction(LinearLayout card, String icon, String label, Runnable action) {
+        card.addView(GlassUi.pillAction(activity, icon, label, true, action), new LinearLayout.LayoutParams(-1, -2));
+        GlassUi.gap(card, 8);
+    }
+
+    private void resume(long id, boolean restart) {
+        if (managed.resume(id, restart)) DownloadService.refresh(activity);
+        else Toast.makeText(activity, "The transfer is still stopping. Try again in a moment.", Toast.LENGTH_SHORT).show();
+    }
+
+    private void retry(DownloadLibrary.Entry entry, String page) {
+        if (entry.id < 0) {
+            showPrompt("Restart download?", entry.title, "This transfer will start from the beginning.",
+                    "reload", "Restart download", () -> resume(entry.id, true), "Keep partial");
+            return;
+        }
+        String url = library.failedAddress(entry.id);
+        if (url == null) {
+            if (page != null) openDownloadPage(page);
+            return;
+        }
+        showPrompt("Restart download?", entry.title, "This transfer will start from the beginning.",
+                "reload", "Restart download", () -> permission(() -> {
+                    if (library.failedAddress(entry.id) == null) return;
+                    enqueue(url, DownloadPolicy.filename(entry.filename), userAgent.get(), entry.mime,
+                            DownloadProbe.CINEJOY_ORIGIN, entry.movie, entry.id);
+                }), "Keep in list");
+    }
+
+    private void openDownloadPage(String page) {
+        if (dialog != null) dialog.dismiss();
+        openPage.accept(page);
     }
 
     private void confirmCancel(DownloadLibrary.Entry entry) {
@@ -638,6 +730,11 @@ final class Downloads {
         GlassUi.gap(content, 10);
         content.addView(GlassUi.pillAction(activity, "close", "Cancel download", false, () -> {
             prompt.dismiss();
+            if (entry.id < 0) {
+                managed.cancel(entry.id);
+                library.removeMovie(entry.id);
+                return;
+            }
             try (android.database.Cursor transfer = manager.query(new DownloadManager.Query().setFilterById(entry.id))) {
                 if (transfer == null || !transfer.moveToFirst()) return;
                 int status = transfer.getInt(transfer.getColumnIndexOrThrow(DownloadManager.COLUMN_STATUS));
@@ -684,6 +781,5 @@ final class Downloads {
         if (bytes < 1073741824L) return String.format(Locale.US, "%.1f MB", bytes / 1048576.0);
         return String.format(Locale.US, "%.2f GB", bytes / 1073741824.0);
     }
-    private String failure(int reason){switch(reason){case 401:case 403:case 429:return DownloadProbe.serverMessage(reason);case DownloadManager.ERROR_INSUFFICIENT_SPACE:return "Not enough storage";case DownloadManager.ERROR_FILE_ALREADY_EXISTS:return "File already exists";case DownloadManager.ERROR_HTTP_DATA_ERROR:return "Connection interrupted";case DownloadManager.ERROR_UNHANDLED_HTTP_CODE:return "Provider rejected the link";default:return "Android error "+reason;}}
     void close(){closed=true;handler.removeCallbacksAndMessages(null);worker.shutdownNow();libraryWorker.shutdownNow();artwork.dispatcher().cancelAll();artwork.connectionPool().evictAll();if(cancelDialog!=null)cancelDialog.dismiss();if(linkDialog!=null)linkDialog.dismiss();if(playbackChoice!=null)playbackChoice.dismiss();if(dialog!=null)dialog.dismiss();for(Dialog p:new ArrayList<>(providers))p.dismiss();}
 }

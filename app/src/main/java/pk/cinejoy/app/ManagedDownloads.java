@@ -1,0 +1,438 @@
+package pk.cinejoy.app;
+
+import android.app.DownloadManager;
+import android.content.ContentValues;
+import android.content.Context;
+import android.content.SharedPreferences;
+import android.net.Uri;
+import android.os.Build;
+import android.os.Environment;
+import android.os.ParcelFileDescriptor;
+import android.os.PowerManager;
+import android.provider.MediaStore;
+import androidx.core.content.FileProvider;
+import java.io.EOFException;
+import java.io.File;
+import java.io.FileOutputStream;
+import java.io.IOException;
+import java.io.InputStream;
+import java.net.Proxy;
+import java.util.ArrayList;
+import java.util.Comparator;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.concurrent.TimeUnit;
+import okhttp3.Call;
+import okhttp3.CookieJar;
+import okhttp3.HttpUrl;
+import okhttp3.OkHttpClient;
+import okhttp3.Request;
+import okhttp3.Response;
+import okhttp3.ResponseBody;
+import org.json.JSONException;
+import org.json.JSONObject;
+
+/** Durable, app-owned transfers. A partial is visible to other apps only after it is complete. */
+final class ManagedDownloads {
+    static final int USER_PAUSED = 2001;
+    static final int RETRY_PAUSED = 2002;
+    static final int CANCELLING = 2003;
+    private static ManagedDownloads instance;
+
+    static synchronized ManagedDownloads get(Context context) {
+        if (instance == null) instance = new ManagedDownloads(context.getApplicationContext());
+        return instance;
+    }
+
+    static final class Job {
+        final long id;
+        final String name;
+        final Uri uri;
+        final String mime;
+        String agent;
+        String referrer;
+        final DownloadMetadata movie;
+        String url;
+        String tag = "";
+        volatile int state = DownloadManager.STATUS_PENDING;
+        volatile int reason;
+        volatile long bytes;
+        volatile long total = -1;
+        volatile boolean running;
+        volatile boolean notified;
+        boolean restart;
+        int retries;
+        long retryAt;
+        Call call;
+
+        Job(long id, String name, Uri uri, String mime, String url, String agent,
+            String referrer, DownloadMetadata movie) {
+            this.id = id;
+            this.name = name;
+            this.uri = uri;
+            this.mime = mime;
+            this.url = url;
+            this.agent = agent;
+            this.referrer = referrer;
+            this.movie = movie;
+        }
+
+        String title() { return movie == null ? name : movie.title; }
+    }
+
+    private final Context context;
+    private final SharedPreferences preferences;
+    private final Map<Long, Job> jobs = new LinkedHashMap<>();
+
+    private ManagedDownloads(Context context) {
+        this.context = context;
+        preferences = context.getSharedPreferences("managed-downloads", Context.MODE_PRIVATE);
+        for (Map.Entry<String, ?> item : preferences.getAll().entrySet()) {
+            try {
+                JSONObject saved = new JSONObject((String) item.getValue());
+                JSONObject movie = saved.optJSONObject("movie");
+                Job job = new Job(Long.parseLong(item.getKey()), saved.getString("name"), Uri.parse(saved.getString("uri")),
+                        saved.optString("mime"), saved.optString("url"), saved.optString("agent"),
+                        saved.optString("referrer"), movie == null ? null : DownloadMetadata.read(movie));
+                job.state = saved.optInt("state", DownloadManager.STATUS_PENDING);
+                if (job.state == DownloadManager.STATUS_RUNNING) job.state = DownloadManager.STATUS_PENDING;
+                job.reason = saved.optInt("reason");
+                job.bytes = saved.optLong("bytes");
+                job.total = saved.optLong("total", -1);
+                job.tag = saved.optString("etag");
+                job.restart = saved.optBoolean("restart");
+                job.retries = saved.optInt("retries");
+                job.retryAt = saved.optLong("retryAt");
+                job.notified = saved.optBoolean("notified");
+                jobs.put(job.id, job);
+            } catch (JSONException | IllegalArgumentException | ClassCastException invalid) {
+                DebugLog.get(context).record("WARN", "download-state", "A saved transfer record could not be read");
+            }
+        }
+    }
+
+    synchronized Job enqueue(String url, String name, String agent, String mime, String referrer,
+                             DownloadMetadata movie) throws IOException {
+        if (DownloadProbe.https(url) == null) throw new IOException("Invalid download address");
+        long id = -System.currentTimeMillis();
+        while (jobs.containsKey(id)) id--;
+        String type = mime == null || mime.isEmpty() ? "application/octet-stream" : mime.split(";", 2)[0].trim();
+        Job job = new Job(id, name, createFile(name, type, id), type, url, agent, referrer, movie);
+        jobs.put(job.id, job);
+        if (!save(job, true)) {
+            jobs.remove(job.id);
+            delete(job.uri);
+            throw new IOException("Unable to save transfer state");
+        }
+        return job;
+    }
+
+    synchronized List<Job> entries() {
+        List<Job> entries = new ArrayList<>(jobs.values());
+        entries.sort(Comparator.comparingLong(job -> job.id));
+        return entries;
+    }
+
+    synchronized boolean hasWork() {
+        for (Job job : jobs.values()) {
+            if (job.running || job.state == DownloadManager.STATUS_PENDING || job.reason == CANCELLING) return true;
+        }
+        return false;
+    }
+
+    synchronized Job claim() {
+        for (Job job : jobs.values()) if (job.running) return null;
+        for (Job job : new ArrayList<>(jobs.values())) {
+            if (job.reason == CANCELLING) remove(job);
+            else if (job.state == DownloadManager.STATUS_PENDING && System.currentTimeMillis() >= job.retryAt) {
+                job.running = true;
+                job.state = DownloadManager.STATUS_RUNNING;
+                job.reason = 0;
+                save(job, false);
+                return job;
+            }
+        }
+        return null;
+    }
+
+    synchronized void pause(long id) {
+        Job job = jobs.get(id);
+        if (job != null && (job.running || job.state == DownloadManager.STATUS_PENDING)
+                && job.reason != CANCELLING && job.state != DownloadManager.STATUS_SUCCESSFUL) {
+            pause(job, USER_PAUSED);
+        }
+    }
+
+    synchronized boolean resume(long id, boolean restart) {
+        Job job = jobs.get(id);
+        if (job == null || job.running || job.reason == CANCELLING || job.url.isEmpty()
+                || (job.state != DownloadManager.STATUS_PAUSED && job.state != DownloadManager.STATUS_FAILED)) return false;
+        job.restart |= restart;
+        job.notified = false;
+        job.retries = 0;
+        job.retryAt = 0;
+        job.reason = 0;
+        job.state = DownloadManager.STATUS_PENDING;
+        save(job, true);
+        return true;
+    }
+
+    synchronized boolean refreshLink(long id, String url, String agent, String referrer, DownloadMetadata movie) {
+        Job job = jobs.get(id);
+        if (job == null || job.running || job.state != DownloadManager.STATUS_FAILED
+                || !DownloadTransfer.expiredLink(job.reason) || DownloadProbe.https(url) == null
+                || job.movie == null || movie == null || !java.util.Objects.equals(job.movie.pageUrl(), movie.pageUrl())) {
+            return false;
+        }
+        job.url = url;
+        job.agent = agent;
+        job.referrer = referrer;
+        return resume(id, false);
+    }
+
+    synchronized void cancel(long id) {
+        Job job = jobs.get(id);
+        if (job == null || job.state == DownloadManager.STATUS_SUCCESSFUL) return;
+        if (job.running) pause(job, CANCELLING);
+        else remove(job);
+    }
+
+    synchronized void stopActive() {
+        for (Job job : jobs.values()) {
+            if (job.running && job.state == DownloadManager.STATUS_RUNNING) pause(job, RETRY_PAUSED);
+        }
+    }
+
+    synchronized boolean claimResult(Job job) {
+        if (job.notified || job.running || (job.state != DownloadManager.STATUS_SUCCESSFUL
+                && job.state != DownloadManager.STATUS_FAILED
+                && !(job.state == DownloadManager.STATUS_PAUSED && job.reason == RETRY_PAUSED))) return false;
+        job.notified = true;
+        save(job, false);
+        return true;
+    }
+
+    private void pause(Job job, int reason) {
+        job.reason = reason;
+        job.state = DownloadManager.STATUS_PAUSED;
+        save(job, true);
+        if (job.call != null) job.call.cancel();
+    }
+
+    /** Runs on the service's worker. State transitions are serialized with pause, resume and cancel. */
+    void transfer(Job job) {
+        AppNetwork network = AppNetwork.get(context);
+        DebugLog log = DebugLog.get(context);
+        AppDnsResolver resolver = new AppDnsResolver(network.mode(), (level, event) -> log.record(level, "app-dns", event));
+        OkHttpClient client = new OkHttpClient.Builder().dns(resolver).proxy(Proxy.NO_PROXY)
+                .cookieJar(CookieJar.NO_COOKIES).followRedirects(false).followSslRedirects(false)
+                .connectTimeout(15, TimeUnit.SECONDS).readTimeout(25, TimeUnit.SECONDS).build();
+        transfer(job, client);
+    }
+
+    void transfer(Job job, OkHttpClient client) {
+        PowerManager.WakeLock wake = context.getSystemService(PowerManager.class)
+                .newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "CineJoy:download");
+        try {
+            wake.acquire(TimeUnit.HOURS.toMillis(6));
+            write(job, client);
+        } catch (TransferError error) {
+            synchronized (this) {
+                if (job.state == DownloadManager.STATUS_RUNNING) {
+                    job.reason = error.reason;
+                    job.state = DownloadManager.STATUS_FAILED;
+                }
+            }
+        } catch (IOException | RuntimeException error) {
+            synchronized (this) {
+                if (job.state == DownloadManager.STATUS_RUNNING) {
+                    job.reason = RETRY_PAUSED;
+                    if ((job.bytes == 0 || !job.tag.isEmpty()) && job.retries < 3) {
+                        long delay = 5000L << job.retries++;
+                        job.retryAt = System.currentTimeMillis() + delay;
+                        job.state = DownloadManager.STATUS_PENDING;
+                    } else job.state = DownloadManager.STATUS_PAUSED;
+                }
+            }
+            DebugLog.get(context).record("WARN", "download-state", "Transfer " + job.id + " interrupted · "
+                    + error.getClass().getSimpleName());
+        } finally {
+            if (wake.isHeld()) wake.release();
+            client.dispatcher().cancelAll();
+            client.connectionPool().evictAll();
+            synchronized (this) {
+                job.running = false;
+                job.call = null;
+                if (job.reason == CANCELLING) remove(job);
+                else save(job, true);
+            }
+            DebugLog.get(context).record("INFO", "download-state", "id " + job.id + " · status " + job.state
+                    + " · reason " + job.reason + " · bytes " + job.bytes + "/" + job.total);
+        }
+    }
+
+    private void write(Job job, OkHttpClient client) throws IOException {
+        ParcelFileDescriptor descriptor = context.getContentResolver().openFileDescriptor(job.uri, "rw");
+        if (descriptor == null) throw new TransferError(DownloadManager.ERROR_DEVICE_NOT_FOUND);
+        try (FileOutputStream file = new ParcelFileDescriptor.AutoCloseOutputStream(descriptor)) {
+            long offset = file.getChannel().size();
+            synchronized (this) {
+                checkRunning(job);
+                if (job.restart) {
+                    file.getChannel().truncate(0);
+                    offset = 0;
+                    job.restart = false;
+                    job.tag = "";
+                    job.total = -1;
+                }
+                job.bytes = offset;
+                if (offset > 0 && offset == job.total) {
+                    complete(job);
+                    return;
+                }
+                if (offset > 0 && DownloadRanges.strongTag(job.tag).isEmpty()) {
+                    throw new TransferError(DownloadManager.ERROR_CANNOT_RESUME);
+                }
+                save(job, true);
+            }
+            try (Response response = connect(job, client, offset)) {
+                int status = response.code();
+                if (!response.isSuccessful()) throw new TransferError(status);
+                ResponseBody body = response.body();
+                if (body == null || body.contentType() != null
+                        && ("html".equals(body.contentType().subtype()) || "json".equals(body.contentType().subtype()))) {
+                    throw new TransferError(DownloadManager.ERROR_UNHANDLED_HTTP_CODE);
+                }
+                String encoding = response.header("Content-Encoding");
+                if (encoding != null && !"identity".equalsIgnoreCase(encoding)) {
+                    throw new TransferError(DownloadManager.ERROR_CANNOT_RESUME);
+                }
+                long total = offset == 0 && status == 200 ? body.contentLength()
+                        : DownloadRanges.resumeTotal(offset, job.total, job.tag, status,
+                            response.header("Content-Range"), response.header("ETag"), body.contentLength());
+                if ((offset > 0 && total < 0) || (offset == 0 && status != 200)) {
+                    throw new TransferError(DownloadManager.ERROR_CANNOT_RESUME);
+                }
+                synchronized (this) {
+                    checkRunning(job);
+                    if (offset == 0) job.tag = DownloadRanges.strongTag(response.header("ETag"));
+                    job.total = total;
+                    if (!save(job, true)) throw new IOException("Could not save resume information");
+                }
+                file.getChannel().position(offset);
+                try (InputStream in = body.byteStream()) {
+                    byte[] buffer = new byte[128 * 1024];
+                    for (int count; (count = in.read(buffer)) != -1; ) {
+                        checkRunning(job);
+                        if (total >= 0 && job.bytes > total - count) throw new EOFException("Unexpected length");
+                        file.write(buffer, 0, count);
+                        job.bytes += count;
+                    }
+                }
+                if (total >= 0 && job.bytes != total) throw new EOFException("Transfer incomplete");
+                file.getFD().sync();
+            }
+        }
+        synchronized (this) {
+            checkRunning(job);
+            complete(job);
+        }
+    }
+
+    private Response connect(Job job, OkHttpClient client, long offset) throws IOException {
+        HttpUrl url = DownloadProbe.https(job.url);
+        for (int hops = 0; hops <= 16 && url != null; hops++) {
+            Request.Builder request = new Request.Builder().url(url).header("Accept-Encoding", "identity")
+                    .header("Referer", DownloadProbe.origin(job.referrer));
+            if (job.agent != null && !job.agent.isEmpty()) request.header("User-Agent", job.agent);
+            if (offset > 0) request.header("Range", "bytes=" + offset + "-").header("If-Range", job.tag);
+            Call call = client.newCall(request.build());
+            synchronized (this) {
+                checkRunning(job);
+                job.call = call;
+            }
+            Response response = call.execute();
+            if (!DownloadProbe.redirect(response.code())) return response;
+            String location = response.header("Location");
+            response.close();
+            HttpUrl target = location == null ? null : url.resolve(location);
+            url = target == null ? null : DownloadProbe.https(target.toString());
+        }
+        throw new TransferError(DownloadManager.ERROR_TOO_MANY_REDIRECTS);
+    }
+
+    private static void checkRunning(Job job) throws IOException {
+        if (job.state != DownloadManager.STATUS_RUNNING) throw new IOException("Transfer stopped");
+    }
+
+    private void complete(Job job) throws IOException {
+        if (Build.VERSION.SDK_INT >= 29) {
+            ContentValues values = new ContentValues();
+            values.put(MediaStore.Downloads.IS_PENDING, 0);
+            if (context.getContentResolver().update(job.uri, values, null, null) != 1) {
+                throw new IOException("Could not publish download");
+            }
+        }
+        job.state = DownloadManager.STATUS_SUCCESSFUL;
+        job.reason = 0;
+        job.total = job.bytes;
+        job.url = "";
+    }
+
+    private Uri createFile(String name, String mime, long id) throws IOException {
+        if (Build.VERSION.SDK_INT >= 29) {
+            ContentValues values = new ContentValues();
+            values.put(MediaStore.Downloads.DISPLAY_NAME, name);
+            values.put(MediaStore.Downloads.RELATIVE_PATH, Environment.DIRECTORY_DOWNLOADS + "/CineJoy");
+            values.put(MediaStore.Downloads.MIME_TYPE, mime);
+            values.put(MediaStore.Downloads.IS_PENDING, 1);
+            Uri uri = context.getContentResolver().insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, values);
+            if (uri == null) throw new IOException("Download storage unavailable");
+            return uri;
+        }
+        File folder = context.getExternalFilesDir(Environment.DIRECTORY_DOWNLOADS);
+        if (folder == null) throw new IOException("Download storage unavailable");
+        File directory = new File(folder, Long.toString(-id));
+        if (!directory.mkdirs()) throw new IOException("Could not prepare download folder");
+        File file = new File(directory, name);
+        if (!file.createNewFile()) throw new IOException("Could not prepare download file");
+        return FileProvider.getUriForFile(context, context.getPackageName() + ".apk-updates", file);
+    }
+
+    private void remove(Job job) {
+        delete(job.uri);
+        jobs.remove(job.id);
+        preferences.edit().remove(Long.toString(job.id)).apply();
+    }
+
+    private void delete(Uri uri) {
+        try { context.getContentResolver().delete(uri, null, null); }
+        catch (RuntimeException error) {
+            DebugLog.get(context).record("WARN", "download-state", "Could not remove a partial download");
+        }
+    }
+
+    private boolean save(Job job, boolean durable) {
+        try {
+            JSONObject saved = new JSONObject().put("name", job.name).put("uri", job.uri.toString())
+                    .put("mime", job.mime).put("url", job.url).put("agent", job.url.isEmpty() ? "" : job.agent)
+                    .put("referrer", job.url.isEmpty() ? "" : job.referrer)
+                    .put("etag", job.tag).put("state", job.state).put("reason", job.reason).put("bytes", job.bytes)
+                    .put("total", job.total).put("restart", job.restart).put("notified", job.notified)
+                    .put("retries", job.retries).put("retryAt", job.retryAt);
+            if (job.movie != null) saved.put("movie", new JSONObject(job.movie.json()));
+            SharedPreferences.Editor edit = preferences.edit().putString(Long.toString(job.id), saved.toString());
+            if (durable) return edit.commit();
+            edit.apply();
+            return true;
+        } catch (JSONException invalid) {
+            return false;
+        }
+    }
+
+    private static final class TransferError extends IOException {
+        final int reason;
+        TransferError(int reason) { this.reason = reason; }
+    }
+}
