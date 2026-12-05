@@ -108,10 +108,12 @@ public final class DownloadedPlayerTest {
             assertNotNull(button(subtitles.getWindow().getDecorView(), "Close"));
             assertEquals(0, buttons(GlassUi.content(subtitles), "Close").size());
             subtitles.dismiss();
+            Shadows.shadowOf(Looper.getMainLooper()).idle();
 
             assertTrue(fit.performClick());
             assertTrue(button(GlassUi.content(ShadowDialog.getLatestDialog()), "Crop to fill").performClick());
             assertEquals(OfflineVideoView.Fit.CROP, video.fit());
+            Shadows.shadowOf(Looper.getMainLooper()).idle();
             assertTrue(button(root, "Fullscreen").performClick());
             assertSame(video, videoView(root));
             assertEquals(OfflineVideoView.Fit.CROP, video.fit());
