@@ -27,7 +27,7 @@ final class OfflinePlayerControls extends FrameLayout {
     private final FrameLayout brightnessPanel;
     private final SeekBar brightness;
     private final FrameLayout lockButton;
-    private final LinearLayout fullscreen;
+    private final FrameLayout fullscreen;
     private final TextView elapsed;
     private final TextView length;
     private final SeekBar timeline;
@@ -43,7 +43,8 @@ final class OfflinePlayerControls extends FrameLayout {
     private boolean wasPlaying;
 
     OfflinePlayerControls(Context context, String title, Runnable back, Runnable toggleFullscreen,
-                          Runnable subtitles, Runnable settings, int initialBrightness, IntConsumer changeBrightness) {
+                          Runnable subtitles, Runnable videoFit, Runnable settings,
+                          int initialBrightness, IntConsumer changeBrightness) {
         super(context);
         touchTarget = new View(context);
         touchTarget.setFocusable(true);
@@ -111,6 +112,7 @@ final class OfflinePlayerControls extends FrameLayout {
         buttons.setBackground(dock);
         buttons.setPadding(dp(5), 0, dp(5), 0);
         buttons.addView(tool("subtitles", "Subtitles", subtitles));
+        buttons.addView(tool("video-fit", "Video fit", videoFit));
         buttons.addView(tool("sliders", "Settings", settings));
         fullscreen = tool("fullscreen", "Fullscreen", toggleFullscreen);
         buttons.addView(fullscreen);
@@ -246,11 +248,6 @@ final class OfflinePlayerControls extends FrameLayout {
         FrameLayout button = new FrameLayout(getContext());
         button.addView(GlassUi.icon(getContext(), icon, GlassUi.WHITE),
                 new LayoutParams(dp(40), dp(40), Gravity.CENTER));
-        TextView seconds = GlassUi.label(getContext(), "10", 12, GlassUi.WHITE, true);
-        seconds.setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_NO);
-        LayoutParams counter = new LayoutParams(-2, -2, Gravity.CENTER);
-        counter.topMargin = dp(6);
-        button.addView(seconds, counter);
         touchButton(button, label, () -> {
             action.run();
             resetHide();
@@ -258,11 +255,9 @@ final class OfflinePlayerControls extends FrameLayout {
         return button;
     }
 
-    private LinearLayout tool(String icon, String label, Runnable action) {
-        LinearLayout button = GlassUi.row(getContext());
-        button.setGravity(Gravity.CENTER);
-        button.setMinimumHeight(dp(44));
-        button.setPadding(dp(8), 0, dp(8), 0);
+    private FrameLayout tool(String icon, String label, Runnable action) {
+        FrameLayout button = new FrameLayout(getContext());
+        button.setLayoutParams(new LinearLayout.LayoutParams(dp(48), dp(48)));
         touchButton(button, label, () -> {
             action.run();
             resetHide();
@@ -271,16 +266,12 @@ final class OfflinePlayerControls extends FrameLayout {
         return button;
     }
 
-    private void toolContents(LinearLayout button, String icon, String label) {
+    private void toolContents(FrameLayout button, String icon, String label) {
         button.removeAllViews();
-        button.addView(GlassUi.icon(getContext(), icon, GlassUi.WHITE), new LinearLayout.LayoutParams(dp(19), dp(19)));
-        TextView text = GlassUi.label(getContext(), label, 13, GlassUi.WHITE, true);
-        text.setMaxLines(2);
-        text.setEllipsize(TextUtils.TruncateAt.END);
-        LinearLayout.LayoutParams caption = new LinearLayout.LayoutParams(-2, -2);
-        caption.leftMargin = dp(5);
-        button.addView(text, caption);
+        button.addView(GlassUi.icon(getContext(), icon, GlassUi.WHITE),
+                new LayoutParams(dp(22), dp(22), Gravity.CENTER));
         button.setContentDescription(label);
+        button.setTooltipText(label);
     }
 
     @Override protected void onMeasure(int widthSpec, int heightSpec) {

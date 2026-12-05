@@ -10,6 +10,7 @@ import android.view.View;
 import android.view.ViewGroup;
 import android.widget.VideoView;
 import android.widget.SeekBar;
+import android.widget.TextView;
 import android.view.accessibility.AccessibilityNodeInfo;
 import java.util.ArrayList;
 import org.junit.Test;
@@ -91,8 +92,14 @@ public final class DownloadedPlayerTest {
             View root = controller.get().findViewById(android.R.id.content);
             OfflineVideoView video = (OfflineVideoView) videoView(root);
             assertEquals(OfflineVideoView.Fit.FIT, video.fit());
-            assertTrue(button(root, "Settings").performClick());
-            assertTrue(button(GlassUi.content(ShadowDialog.getLatestDialog()), "Video fit").performClick());
+            View fit = button(root, "Video fit");
+            for (String label : new String[]{"Subtitles", "Video fit", "Settings", "Fullscreen"}) {
+                ViewGroup tool = (ViewGroup) button(root, label);
+                assertSame(fit.getParent(), tool.getParent());
+                assertEquals(1, tool.getChildCount());
+                assertFalse(tool.getChildAt(0) instanceof TextView);
+            }
+            assertTrue(fit.performClick());
             assertTrue(button(GlassUi.content(ShadowDialog.getLatestDialog()), "Crop to fill").performClick());
             assertEquals(OfflineVideoView.Fit.CROP, video.fit());
             assertTrue(button(root, "Fullscreen").performClick());

@@ -175,6 +175,19 @@ final class GlassUi {
         LineIcon(Context c,String name,int color){super(c);this.name=name;p.setColor(color);p.setStyle(Paint.Style.STROKE);p.setStrokeWidth(1.65f);p.setStrokeCap(Paint.Cap.ROUND);p.setStrokeJoin(Paint.Join.ROUND);setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_NO);}
         private void line(Canvas c,float a,float b,float x,float y){c.drawLine(a,b,x,y,p);}
         private void path(Canvas c,float...points){Path s=new Path();s.moveTo(points[0],points[1]);for(int i=2;i<points.length;i+=2)s.lineTo(points[i],points[i+1]);c.drawPath(s,p);}
+        private void drawSkip(Canvas canvas, boolean forward) {
+            int saved = canvas.save();
+            if (forward) canvas.scale(-1, 1, 12, 12);
+            canvas.drawArc(3.5f, 3.5f, 20.5f, 20.5f, 216, 303, false, p);
+            path(canvas, 4.7f, 3.4f, 5.13f, 7, 8.75f, 6.3f);
+            canvas.restoreToCount(saved);
+            p.setStyle(Paint.Style.FILL);
+            p.setTypeface(Typeface.DEFAULT_BOLD);
+            p.setTextAlign(Paint.Align.CENTER);
+            p.setTextSize(8);
+            canvas.drawText("10", 12, 12 - (p.ascent() + p.descent()) / 2, p);
+            p.setStyle(Paint.Style.STROKE);
+        }
         @Override protected void onDraw(Canvas c){super.onDraw(c);int save=c.save();c.scale(getWidth()/24f,getHeight()/24f);
             switch(name){
                 case "download":line(c,12,3,12,15);path(c,7,10,12,15,17,10);path(c,4,15,4,20,20,20,20,15);break;
@@ -196,8 +209,13 @@ final class GlassUi {
                 case "play":path(c,8,4,20,12,8,20,8,4);break;
                 case "play-solid":p.setStyle(Paint.Style.FILL);path(c,7,3,21,12,7,21,7,3);p.setStyle(Paint.Style.STROKE);break;
                 case "pause-solid":p.setStyle(Paint.Style.FILL);c.drawRoundRect(6,3,10,21,1,1,p);c.drawRoundRect(14,3,18,21,1,1,p);p.setStyle(Paint.Style.STROKE);break;
-                case "skip-back":c.drawArc(4,4,20,20,200,310,false,p);path(c,4,3,4,10,11,10);break;
-                case "skip-forward":c.drawArc(4,4,20,20,230,-310,false,p);path(c,20,3,20,10,13,10);break;
+                case "skip-back":drawSkip(c,false);break;
+                case "skip-forward":drawSkip(c,true);break;
+                case "video-fit":
+                    c.drawRoundRect(3,5,21,19,2,2,p);
+                    path(c,6.5f,12,6.5f,8.5f,10,8.5f);
+                    path(c,14,15.5f,17.5f,15.5f,17.5f,12);
+                    break;
                 case "fullscreen":path(c,3,9,3,3,9,3);path(c,15,3,21,3,21,9);path(c,3,15,3,21,9,21);path(c,15,21,21,21,21,15);break;
                 case "fullscreen-exit":path(c,3,8,8,8,8,3);path(c,16,3,16,8,21,8);path(c,8,21,8,16,3,16);path(c,16,21,16,16,21,16);break;
                 case "brightness":c.drawCircle(12,12,4,p);for(int ray=0;ray<8;ray++){line(c,12,2,12,5);c.rotate(45,12,12);}break;

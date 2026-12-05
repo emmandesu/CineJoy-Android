@@ -166,7 +166,7 @@ public final class DownloadedPlayerActivity extends Activity {
         root.addView(videoRegion, new FrameLayout.LayoutParams(-1, -1));
         if (state != null) windowBrightness(state.getFloat("brightness", WindowManager.LayoutParams.BRIGHTNESS_OVERRIDE_NONE));
         controls = new OfflinePlayerControls(this, title, this::goBack,
-                () -> setFullscreen(!fullscreen), this::showSubtitles, this::settings,
+                () -> setFullscreen(!fullscreen), this::showSubtitles, this::showVideoFit, this::settings,
                 brightnessPercent(), percent -> windowBrightness(percent / 100f));
         root.addView(controls, new FrameLayout.LayoutParams(-1, -1));
         player = new PlatformVideo(this, playerView, this::playbackChanged, this::playbackError, text -> {
@@ -304,7 +304,6 @@ public final class DownloadedPlayerActivity extends Activity {
     private void settings() {
         if (player == null) return;
         Dialog dialog = sheet("Playback settings");
-        option(dialog, "fullscreen", "Video fit", false, this::showVideoFit);
         option(dialog, "sliders", "Playback speed", false, this::showSpeeds);
         option(dialog, "activity", "Audio track", false, this::showAudioTracks);
         option(dialog, "external", "Play in external player", false, this::external);
@@ -314,7 +313,7 @@ public final class DownloadedPlayerActivity extends Activity {
     private void showVideoFit() {
         Dialog dialog = sheet("Video fit");
         for (OfflineVideoView.Fit fit : OfflineVideoView.Fit.values()) {
-            option(dialog, "fullscreen", fit.label, playerView.fit() == fit, () -> {
+            option(dialog, "video-fit", fit.label, playerView.fit() == fit, () -> {
                 playerView.fit(fit);
                 getPreferences(MODE_PRIVATE).edit().putString(VIDEO_FIT, fit.name()).apply();
             });
