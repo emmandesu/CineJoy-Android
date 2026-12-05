@@ -12,7 +12,7 @@ Requires Android 8.0 or later. The app targets Android 16 (API 36). Install one 
 
 | APK | Device |
 | --- | --- |
-| [arm64-v8a](../../releases/download/v3.0.21/CineJoy-3.0.21-arm64-v8a.apk) | Most current Android phones, including Xiaomi 13 Ultra |
+| [arm64-v8a](../../releases/download/v3.0.21/CineJoy-3.0.21-arm64-v8a.apk) | |
 | [armeabi-v7a](../../releases/download/v3.0.21/CineJoy-3.0.21-armeabi-v7a.apk) | Android devices that require 32-bit ARM |
 | [x86_64](../../releases/download/v3.0.21/CineJoy-3.0.21-x86_64.apk) | 64-bit Intel/AMD Android devices and emulators |
 
