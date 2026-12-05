@@ -560,7 +560,7 @@ final class Downloads {
     }
 
     private void menuAction(LinearLayout entries, PopupWindow menu, String icon, String title, Runnable action) {
-        entries.addView(GlassUi.action(activity, icon, title, false, () -> {
+        entries.addView(GlassUi.menuItem(activity, icon, title, false, () -> {
             menu.dismiss();
             action.run();
         }), new LinearLayout.LayoutParams(-1, -2));
@@ -717,9 +717,9 @@ final class Downloads {
 
     private LinearLayout card() {
         LinearLayout card = GlassUi.column(activity);
-        card.setPadding(GlassUi.dp(activity, 16), GlassUi.dp(activity, 14),
-                GlassUi.dp(activity, 16), GlassUi.dp(activity, 14));
-        card.setBackground(GlassUi.surface(activity, 23, false));
+        card.setPadding(GlassUi.dp(activity, 12), GlassUi.dp(activity, 10),
+                GlassUi.dp(activity, 12), GlassUi.dp(activity, 10));
+        card.setBackground(GlassUi.surface(activity, 16, false));
         return card;
     }
 
@@ -750,8 +750,8 @@ final class Downloads {
             cover.setBackground(GlassUi.surface(activity, 9, false));
             cover.setClipToOutline(true);
             cover.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
-            LinearLayout.LayoutParams poster = new LinearLayout.LayoutParams(GlassUi.dp(activity, 66), GlassUi.dp(activity, 99));
-            poster.rightMargin = GlassUi.dp(activity, 13);
+            LinearLayout.LayoutParams poster = new LinearLayout.LayoutParams(GlassUi.dp(activity, 54), GlassUi.dp(activity, 81));
+            poster.setMarginEnd(GlassUi.dp(activity, 10));
             row.addView(cover, poster);
         }
         LinearLayout words = GlassUi.column(activity);

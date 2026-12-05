@@ -1,10 +1,12 @@
 package pk.cinejoy.app;
 
+import android.app.Dialog;
 import android.content.Context;
 import android.content.Intent;
 import android.content.pm.ActivityInfo;
 import android.net.Uri;
 import android.os.Bundle;
+import android.os.Looper;
 import android.provider.Settings;
 import android.view.View;
 import android.view.ViewGroup;
@@ -12,12 +14,14 @@ import android.widget.VideoView;
 import android.widget.SeekBar;
 import android.widget.TextView;
 import android.view.accessibility.AccessibilityNodeInfo;
+import java.time.Duration;
 import java.util.ArrayList;
 import org.junit.Test;
 import org.junit.runner.RunWith;
 import org.robolectric.Robolectric;
 import org.robolectric.RobolectricTestRunner;
 import org.robolectric.RuntimeEnvironment;
+import org.robolectric.Shadows;
 import org.robolectric.android.controller.ActivityController;
 import org.robolectric.annotation.Config;
 import org.robolectric.shadows.ShadowDialog;
@@ -99,6 +103,12 @@ public final class DownloadedPlayerTest {
                 assertEquals(1, tool.getChildCount());
                 assertFalse(tool.getChildAt(0) instanceof TextView);
             }
+            assertTrue(button(root, "Subtitles").performClick());
+            Dialog subtitles = ShadowDialog.getLatestDialog();
+            assertNotNull(button(subtitles.getWindow().getDecorView(), "Close"));
+            assertEquals(0, buttons(GlassUi.content(subtitles), "Close").size());
+            subtitles.dismiss();
+
             assertTrue(fit.performClick());
             assertTrue(button(GlassUi.content(ShadowDialog.getLatestDialog()), "Crop to fill").performClick());
             assertEquals(OfflineVideoView.Fit.CROP, video.fit());
@@ -139,7 +149,16 @@ public final class DownloadedPlayerTest {
             assertFalse(brightness.isShown());
             assertSame(lock, button(root, "Unlock controls"));
             assertTrue(lock.isShown());
+
+            Shadows.shadowOf(Looper.getMainLooper()).idleFor(Duration.ofSeconds(4));
+            assertFalse(lock.isShown());
+            assertFalse(settings.isShown());
+            assertTrue(button(root, "Show unlock control").performClick());
+            assertTrue(lock.isShown());
+            assertFalse(settings.isShown());
+
             activity.onBackPressed();
+            Shadows.shadowOf(Looper.getMainLooper()).idleFor(Duration.ofSeconds(4));
             assertFalse(activity.isFinishing());
             assertTrue(settings.isShown());
             assertTrue(brightness.isShown());
@@ -167,9 +186,14 @@ public final class DownloadedPlayerTest {
     }
 
     private static View button(View root, String caption) {
-        ArrayList<View> results = new ArrayList<>();
-        root.findViewsWithText(results, caption, View.FIND_VIEWS_WITH_CONTENT_DESCRIPTION);
+        ArrayList<View> results = buttons(root, caption);
         assertEquals(1, results.size());
         return results.get(0);
+    }
+
+    private static ArrayList<View> buttons(View root, String caption) {
+        ArrayList<View> results = new ArrayList<>();
+        root.findViewsWithText(results, caption, View.FIND_VIEWS_WITH_CONTENT_DESCRIPTION);
+        return results;
     }
 }

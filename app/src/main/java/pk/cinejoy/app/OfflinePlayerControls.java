@@ -4,6 +4,7 @@ import android.annotation.SuppressLint;
 import android.content.Context;
 import android.content.res.ColorStateList;
 import android.graphics.drawable.GradientDrawable;
+import android.graphics.drawable.InsetDrawable;
 import android.graphics.drawable.RippleDrawable;
 import android.text.TextUtils;
 import android.view.Gravity;
@@ -18,6 +19,8 @@ import java.util.function.IntConsumer;
 @SuppressLint("ViewConstructor")
 final class OfflinePlayerControls extends FrameLayout {
     private static final int SEEK_STEPS = 10_000;
+    private static final long CONTROLS_TIMEOUT_MS = 3500;
+    private static final long UNLOCK_TIMEOUT_MS = 3000;
     private final FrameLayout overlay;
     private final View touchTarget;
     private final FrameLayout playback;
@@ -33,6 +36,7 @@ final class OfflinePlayerControls extends FrameLayout {
     private final SeekBar timeline;
     private final Runnable tick = this::update;
     private final Runnable hide = () -> setControlsVisible(false);
+    private final Runnable hideUnlock = this::fadeUnlock;
     private PlatformVideo player;
     private boolean scrubbing;
     private boolean adjustingBrightness;
@@ -48,23 +52,26 @@ final class OfflinePlayerControls extends FrameLayout {
         super(context);
         touchTarget = new View(context);
         touchTarget.setFocusable(true);
-        touchTarget.setOnClickListener(view -> setControlsVisible(!overlayVisible()));
+        touchTarget.setOnClickListener(view -> {
+            if (locked) showUnlock();
+            else setControlsVisible(!overlayVisible());
+        });
         addView(touchTarget, new LayoutParams(-1, -1));
         overlay = new FrameLayout(context);
         addView(overlay, new LayoutParams(-1, -1));
-        overlay.setBackgroundColor(0x21000000);
-        shade(Gravity.TOP, 104, 0xA9000000, 0x00000000);
-        shade(Gravity.BOTTOM, 132, 0x00000000, 0xD0000000);
+        overlay.setBackgroundColor(0x18000000);
+        shade(Gravity.TOP, 88, 0x99000000, 0x00000000);
+        shade(Gravity.BOTTOM, 112, 0x00000000, 0xC0000000);
 
         LinearLayout header = GlassUi.row(context);
         header.setPadding(dp(18), dp(8), dp(18), 0);
         FrameLayout backButton = new FrameLayout(context);
         backButton.addView(GlassUi.icon(context, "back", GlassUi.WHITE),
-                new LayoutParams(dp(27), dp(27), Gravity.CENTER));
+                new LayoutParams(dp(22), dp(22), Gravity.CENTER));
         touchButton(backButton, "Back to downloads", back);
         header.addView(backButton,
-                new LinearLayout.LayoutParams(dp(44), dp(44)));
-        TextView name = GlassUi.label(context, title, 19, GlassUi.WHITE, true);
+                new LinearLayout.LayoutParams(dp(48), dp(48)));
+        TextView name = GlassUi.label(context, title, 16, GlassUi.WHITE, true);
         name.setGravity(Gravity.START | Gravity.CENTER_VERTICAL);
         name.setPaddingRelative(dp(8), 0, dp(8), 0);
         name.setMaxLines(2);
@@ -110,7 +117,7 @@ final class OfflinePlayerControls extends FrameLayout {
         dock.setStroke(dp(1), 0x30FFFFFF);
         dock.setCornerRadius(dp(24));
         buttons.setBackground(dock);
-        buttons.setPadding(dp(5), 0, dp(5), 0);
+        buttons.setPadding(dp(3), 0, dp(3), 0);
         buttons.addView(tool("subtitles", "Subtitles", subtitles));
         buttons.addView(tool("video-fit", "Video fit", videoFit));
         buttons.addView(tool("sliders", "Settings", settings));
@@ -141,8 +148,8 @@ final class OfflinePlayerControls extends FrameLayout {
             }
         });
         brightnessPanel = new FrameLayout(context);
-        brightnessPanel.setBackground(sidePill());
-        LayoutParams sun = new LayoutParams(dp(19), dp(19), Gravity.TOP | Gravity.CENTER_HORIZONTAL);
+        brightnessPanel.setBackground(new InsetDrawable(sidePill(), dp(5), 0, dp(5), 0));
+        LayoutParams sun = new LayoutParams(dp(17), dp(17), Gravity.TOP | Gravity.CENTER_HORIZONTAL);
         sun.topMargin = dp(7);
         brightnessPanel.addView(GlassUi.icon(context, "brightness", GlassUi.WHITE), sun);
         brightness = seekBar(context, "Screen brightness", 100);
@@ -178,7 +185,13 @@ final class OfflinePlayerControls extends FrameLayout {
 
         lockButton = new FrameLayout(context);
         touchButton(lockButton, "Lock controls", () -> setLocked(!locked));
-        lockButton.setBackground(new RippleDrawable(ColorStateList.valueOf(0x38FFFFFF), sidePill(), null));
+        lockButton.setOnFocusChangeListener((view, focused) -> {
+            if (!locked || lockButton.getVisibility() != VISIBLE) return;
+            if (focused) resetUnlockFade();
+            else showUnlock();
+        });
+        lockButton.setBackground(new RippleDrawable(ColorStateList.valueOf(0x38FFFFFF),
+                new InsetDrawable(sidePill(), dp(5)), null));
         LayoutParams right = new LayoutParams(dp(48), dp(48), Gravity.END | Gravity.CENTER_VERTICAL);
         right.setMarginEnd(dp(8));
         right.bottomMargin = dp(18);
@@ -209,14 +222,36 @@ final class OfflinePlayerControls extends FrameLayout {
         return background;
     }
 
-    private void setLocked(boolean lock) {
+    void setLocked(boolean lock) {
         locked = lock;
-        touchTarget.setVisibility(lock ? INVISIBLE : VISIBLE);
         lockButton.removeAllViews();
         lockButton.addView(GlassUi.icon(getContext(), lock ? "lock" : "unlock", lock ? GlassUi.GREEN : GlassUi.WHITE),
-                new LayoutParams(dp(23), dp(23), Gravity.CENTER));
+                new LayoutParams(dp(19), dp(19), Gravity.CENTER));
         lockButton.setContentDescription(lock ? "Unlock controls" : "Lock controls");
         setControlsVisible(!locked);
+        if (locked) showUnlock();
+    }
+
+    boolean locked() { return locked; }
+
+    private void showUnlock() {
+        resetUnlockFade();
+        lockButton.setVisibility(VISIBLE);
+        if (!touchExplorationEnabled()) postDelayed(hideUnlock, UNLOCK_TIMEOUT_MS);
+    }
+
+    private void fadeUnlock() {
+        if (!locked || touchExplorationEnabled() || lockButton.isFocused()) return;
+        lockButton.animate().alpha(0).setDuration(180).withEndAction(() -> {
+            lockButton.setVisibility(INVISIBLE);
+            lockButton.setAlpha(1);
+        }).start();
+    }
+
+    private void resetUnlockFade() {
+        removeCallbacks(hideUnlock);
+        lockButton.animate().cancel();
+        lockButton.setAlpha(1);
     }
 
     boolean unlockIfLocked() {
@@ -247,7 +282,7 @@ final class OfflinePlayerControls extends FrameLayout {
     private FrameLayout skip(String icon, String label, Runnable action) {
         FrameLayout button = new FrameLayout(getContext());
         button.addView(GlassUi.icon(getContext(), icon, GlassUi.WHITE),
-                new LayoutParams(dp(40), dp(40), Gravity.CENTER));
+                new LayoutParams(dp(34), dp(34), Gravity.CENTER));
         touchButton(button, label, () -> {
             action.run();
             resetHide();
@@ -293,8 +328,16 @@ final class OfflinePlayerControls extends FrameLayout {
     void attach(PlatformVideo current) {
         player = current;
         scrubbing = false;
+        adjustingBrightness = false;
         wasPlaying = false;
-        setControlsVisible(true);
+        setControlsVisible(current != null);
+        if (locked) {
+            if (current != null) showUnlock();
+            else {
+                resetUnlockFade();
+                lockButton.setVisibility(INVISIBLE);
+            }
+        }
     }
 
     void fullscreen(boolean enabled) {
@@ -305,11 +348,13 @@ final class OfflinePlayerControls extends FrameLayout {
     }
 
     void menuOpen(boolean open) {
+        if (menuOpen == open) return;
         menuOpen = open;
-        resetHide();
+        setControlsVisible(!open);
     }
 
     void playbackChanged() {
+        if (locked || menuOpen) return;
         if (player == null || !player.wantsPlay()) setControlsVisible(true);
         else if (overlayVisible()) update();
     }
@@ -327,7 +372,7 @@ final class OfflinePlayerControls extends FrameLayout {
         showingPause = pause;
         playback.removeAllViews();
         playback.addView(GlassUi.icon(getContext(), pause ? "pause-solid" : "play-solid", GlassUi.WHITE),
-                new LayoutParams(dp(52), dp(52), Gravity.CENTER));
+                new LayoutParams(dp(46), dp(46), Gravity.CENTER));
         playback.setContentDescription(pause ? "Pause" : "Play");
     }
 
@@ -356,10 +401,14 @@ final class OfflinePlayerControls extends FrameLayout {
     private boolean overlayVisible() { return overlay.getVisibility() == VISIBLE; }
 
     private void setControlsVisible(boolean visible) {
-        boolean show = visible && !locked;
+        boolean show = visible && !locked && !menuOpen;
         overlay.setVisibility(show ? VISIBLE : INVISIBLE);
-        lockButton.setVisibility(locked || show ? VISIBLE : INVISIBLE);
-        touchTarget.setContentDescription(show ? "Hide playback controls" : "Show playback controls");
+        if (!locked) {
+            resetUnlockFade();
+            lockButton.setVisibility(show ? VISIBLE : INVISIBLE);
+        }
+        touchTarget.setContentDescription(locked ? "Show unlock control"
+                : show ? "Hide playback controls" : "Show playback controls");
         if (show) update();
         else removeCallbacks(tick);
         resetHide();
@@ -367,16 +416,21 @@ final class OfflinePlayerControls extends FrameLayout {
 
     private void resetHide() {
         removeCallbacks(hide);
-        AccessibilityManager accessibility = getContext().getSystemService(AccessibilityManager.class);
-        boolean exploring = accessibility != null && accessibility.isTouchExplorationEnabled();
-        if (overlayVisible() && player != null && player.isPlaying() && !scrubbing && !adjustingBrightness && !menuOpen && !exploring) {
-            postDelayed(hide, 3500);
+        if (overlayVisible() && player != null && player.isPlaying() && !scrubbing
+                && !adjustingBrightness && !touchExplorationEnabled()) {
+            postDelayed(hide, CONTROLS_TIMEOUT_MS);
         }
+    }
+
+    private boolean touchExplorationEnabled() {
+        AccessibilityManager accessibility = getContext().getSystemService(AccessibilityManager.class);
+        return accessibility != null && accessibility.isTouchExplorationEnabled();
     }
 
     @Override protected void onDetachedFromWindow() {
         removeCallbacks(tick);
         removeCallbacks(hide);
+        resetUnlockFade();
         super.onDetachedFromWindow();
     }
 }

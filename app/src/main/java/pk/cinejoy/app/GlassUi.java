@@ -37,20 +37,47 @@ final class GlassUi {
     }
     static View icon(Context c,String name,int color){return new LineIcon(c,name,color);}
     static View iconButton(Context c,String icon,String description,Runnable action){
-        FrameLayout b=new FrameLayout(c);tappable(b,12,false);View glyph=icon(c,icon,WHITE);
-        FrameLayout.LayoutParams p=new FrameLayout.LayoutParams(dp(c,21),dp(c,21),Gravity.CENTER);b.addView(glyph,p);
+        FrameLayout b=new FrameLayout(c);tappable(b,10,false);View glyph=icon(c,icon,WHITE);
+        FrameLayout.LayoutParams p=new FrameLayout.LayoutParams(dp(c,18),dp(c,18),Gravity.CENTER);b.addView(glyph,p);
         b.setContentDescription(description);b.setOnClickListener(v->action.run());return b;
     }
     static View action(Context c,String glyph,String title,boolean primary,Runnable action){
-        LinearLayout b=row(c);b.setGravity(Gravity.CENTER);b.setPadding(dp(c,14),dp(c,14),dp(c,14),dp(c,14));b.setMinimumHeight(dp(c,48));tappable(b,12,primary);
-        int color=primary?PAGE:WHITE;View i=icon(c,glyph,color);b.addView(i,new LinearLayout.LayoutParams(dp(c,20),dp(c,20)));
-        TextView t=label(c,title,15,color,true);LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(-2,-2);lp.leftMargin=dp(c,10);b.addView(t,lp);
+        LinearLayout b=row(c);b.setGravity(Gravity.CENTER);b.setPadding(dp(c,12),dp(c,9),dp(c,12),dp(c,9));b.setMinimumHeight(dp(c,48));tappable(b,10,primary);
+        int color=primary?PAGE:WHITE;View i=icon(c,glyph,color);b.addView(i,new LinearLayout.LayoutParams(dp(c,17),dp(c,17)));
+        TextView t=label(c,title,14,color,true);LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(-2,-2);lp.setMarginStart(dp(c,8));b.addView(t,lp);
         b.setContentDescription(title);b.setOnClickListener(v->action.run());return b;
     }
     static View pillAction(Context c,String glyph,String title,boolean primary,Runnable action){
         View button=action(c,glyph,title,primary,action);
-        tappable(button,28,primary);
+        tappable(button,14,primary);
         return button;
+    }
+    static View menuItem(Context context, String glyph, String title, boolean selected, Runnable action) {
+        LinearLayout item = row(context);
+        item.setPaddingRelative(dp(context, 8), dp(context, 8), dp(context, 8), dp(context, 8));
+        item.setMinimumHeight(dp(context, 48));
+        item.setSelected(selected);
+        item.setFocusable(true);
+        item.setContentDescription(title);
+        int tint = selected ? GREEN : MUTED;
+        item.addView(icon(context, glyph, tint), new LinearLayout.LayoutParams(dp(context, 17), dp(context, 17)));
+        TextView text = label(context, title, 14, WHITE, selected);
+        LinearLayout.LayoutParams titleSize = new LinearLayout.LayoutParams(0, -2, 1);
+        titleSize.setMarginStart(dp(context, 10));
+        titleSize.setMarginEnd(dp(context, 8));
+        item.addView(text, titleSize);
+        if (selected) {
+            item.addView(icon(context, "check", GREEN), new LinearLayout.LayoutParams(dp(context, 16), dp(context, 16)));
+        }
+        GradientDrawable background = new GradientDrawable();
+        background.setColor(selected ? 0x2095FF50 : Color.TRANSPARENT);
+        background.setCornerRadius(dp(context, 8));
+        GradientDrawable mask = new GradientDrawable();
+        mask.setColor(Color.WHITE);
+        mask.setCornerRadius(dp(context, 8));
+        item.setBackground(new RippleDrawable(ColorStateList.valueOf(0x26FFFFFF), background, mask));
+        item.setOnClickListener(view -> action.run());
+        return item;
     }
     static Dialog fullPage(Activity activity, View content){
         Dialog dialog=new Dialog(activity,R.style.Theme_CineJoy_GlassDialog);
@@ -67,31 +94,21 @@ final class GlassUi {
     static LinearLayout pageHeader(Context c,String title,String icon,Runnable close){
         return pageHeader(c,title,icon,close,null);
     }
-    static LinearLayout pageHeader(Context c,String title,String icon,Runnable close,View trailing){
-        LinearLayout header=column(c);
-        header.setPadding(dp(c,20),dp(c,14),dp(c,20),dp(c,16));
-        LinearLayout brand=row(c);
-        brand.addView(iconButton(c,"back","Back to CineJoy",close),new LinearLayout.LayoutParams(dp(c,44),dp(c,44)));
-        ImageView logo=new ImageView(c);
-        logo.setImageResource(R.drawable.winking_logo);
-        logo.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
-        LinearLayout.LayoutParams mark=new LinearLayout.LayoutParams(dp(c,33),dp(c,36));
-        mark.leftMargin=dp(c,10);
-        brand.addView(logo,mark);
-        if(trailing!=null){
-            brand.addView(new View(c),new LinearLayout.LayoutParams(0,1,1));
-            brand.addView(trailing,new LinearLayout.LayoutParams(dp(c,44),dp(c,44)));
-        }
-        header.addView(brand);
-        gap(header,14);
-        LinearLayout titleRow=row(c);
-        titleRow.addView(icon(c,icon,WHITE),new LinearLayout.LayoutParams(dp(c,27),dp(c,27)));
-        LinearLayout.LayoutParams words=new LinearLayout.LayoutParams(-2,-2);
-        words.leftMargin=dp(c,11);
-        TextView heading=label(c,title,28,WHITE,true);
-        if(Build.VERSION.SDK_INT>=28)heading.setAccessibilityHeading(true);
-        titleRow.addView(heading,words);
-        header.addView(titleRow);
+    static LinearLayout pageHeader(Context context, String title, String symbol, Runnable close, View trailing) {
+        LinearLayout header = row(context);
+        header.setPaddingRelative(dp(context, 12), dp(context, 7), dp(context, 12), dp(context, 7));
+        header.addView(iconButton(context, "back", "Back to CineJoy", close),
+                new LinearLayout.LayoutParams(dp(context, 48), dp(context, 48)));
+        LinearLayout.LayoutParams iconSize = new LinearLayout.LayoutParams(dp(context, 19), dp(context, 19));
+        iconSize.setMarginStart(dp(context, 10));
+        header.addView(icon(context, symbol, MUTED), iconSize);
+        TextView heading = label(context, title, 21, WHITE, true);
+        if (Build.VERSION.SDK_INT >= 28) heading.setAccessibilityHeading(true);
+        LinearLayout.LayoutParams titleSize = new LinearLayout.LayoutParams(0, -2, 1);
+        titleSize.setMarginStart(dp(context, 8));
+        titleSize.setMarginEnd(dp(context, 8));
+        header.addView(heading, titleSize);
+        if (trailing != null) header.addView(trailing, new LinearLayout.LayoutParams(dp(context, 48), dp(context, 48)));
         return header;
     }
     static View actionTile(Context c,String glyph,String title,int colour,Runnable action){
@@ -113,13 +130,13 @@ final class GlassUi {
         LinearLayout stack=column(a);stack.setGravity(Gravity.CENTER_HORIZONTAL);stack.setPadding(dp(a,22),dp(a,22),dp(a,22),dp(a,20));scroll.addView(stack,new ScrollView.LayoutParams(-1,-2));
         LinearLayout header=row(a);header.addView(brand(a,true),new LinearLayout.LayoutParams(0,-2,1));header.addView(iconButton(a,"more","App tools",tools),new LinearLayout.LayoutParams(dp(a,44),dp(a,44)));stack.addView(header,new LinearLayout.LayoutParams(-1,-2));
         View top=new View(a);stack.addView(top,new LinearLayout.LayoutParams(1,dp(a,34),1));
-        LinearLayout card=column(a);card.setGravity(Gravity.CENTER_HORIZONTAL);card.setPadding(dp(a,24),dp(a,28),dp(a,24),dp(a,24));card.setBackground(surface(a,34,false));card.setElevation(dp(a,5));
-        int max=dp(a,440),width=a.getResources().getDisplayMetrics().widthPixels-dp(a,44);stack.addView(card,new LinearLayout.LayoutParams(Math.min(max,width),-2));
-        FrameLayout orb=new FrameLayout(a);orb.setBackground(surface(a,32,false));orb.addView(icon(a,online?"reload":"wifi-off",GREEN),new FrameLayout.LayoutParams(dp(a,30),dp(a,30),Gravity.CENTER));card.addView(orb,new LinearLayout.LayoutParams(dp(a,64),dp(a,64)));
-        gap(card,22);TextView status=label(a,online?"CONNECTION INTERRUPTED":"OFFLINE",10,GREEN,true);status.setLetterSpacing(.17f);card.addView(status);
-        gap(card,12);TextView heading=label(a,online?title:"You’re offline",30,WHITE,true);heading.setGravity(Gravity.CENTER);heading.setLineSpacing(dp(a,3),1);card.addView(heading,new LinearLayout.LayoutParams(-1,-2));
+        LinearLayout card=column(a);card.setGravity(Gravity.CENTER_HORIZONTAL);card.setPadding(dp(a,16),dp(a,18),dp(a,16),dp(a,16));card.setBackground(surface(a,18,false));
+        int max=dp(a,350),width=a.getResources().getDisplayMetrics().widthPixels-dp(a,44);stack.addView(card,new LinearLayout.LayoutParams(Math.min(max,width),-2));
+        FrameLayout orb=new FrameLayout(a);orb.setBackground(surface(a,14,false));orb.addView(icon(a,online?"reload":"wifi-off",GREEN),new FrameLayout.LayoutParams(dp(a,23),dp(a,23),Gravity.CENTER));card.addView(orb,new LinearLayout.LayoutParams(dp(a,44),dp(a,44)));
+        gap(card,12);TextView status=label(a,online?"CONNECTION INTERRUPTED":"OFFLINE",10,GREEN,true);status.setLetterSpacing(.17f);card.addView(status);
+        gap(card,8);TextView heading=label(a,online?title:"You’re offline",23,WHITE,true);heading.setGravity(Gravity.CENTER);heading.setLineSpacing(dp(a,3),1);card.addView(heading,new LinearLayout.LayoutParams(-1,-2));
         gap(card,12);TextView copy=label(a,online?detail:"Connect to Wi-Fi or mobile data.\nYou can still open your downloads.",14,MUTED,false);copy.setGravity(Gravity.CENTER);copy.setLineSpacing(dp(a,5),1);card.addView(copy,new LinearLayout.LayoutParams(-1,-2));
-        gap(card,25);card.addView(action(a,"reload","Try again",true,retry),new LinearLayout.LayoutParams(-1,-2));
+        gap(card,16);card.addView(action(a,"reload","Try again",true,retry),new LinearLayout.LayoutParams(-1,-2));
         gap(card,10);card.addView(action(a,"download","My downloads",false,downloads),new LinearLayout.LayoutParams(-1,-2));
         gap(stack,18);LinearLayout shortcuts=row(a);View connection=action(a,"wifi","Network",false,network),settings=action(a,"sliders","App tools",false,tools);
         shortcuts.addView(connection,new LinearLayout.LayoutParams(0,-2,1));LinearLayout.LayoutParams second=new LinearLayout.LayoutParams(0,-2,1);second.leftMargin=dp(a,10);shortcuts.addView(settings,second);stack.addView(shortcuts,new LinearLayout.LayoutParams(Math.min(max,width),-2));
@@ -128,24 +145,60 @@ final class GlassUi {
         gap(stack,7);TextView note=label(a,"Not affiliated with CineJoy",11,MUTED,false);note.setGravity(Gravity.CENTER);stack.addView(note);
         TextView legal=label(a,"Copyright & media disclaimer  ›",11,0xFF9AAEA0,false);legal.setGravity(Gravity.CENTER);legal.setPadding(dp(a,16),dp(a,14),dp(a,16),dp(a,14));legal.setMinimumHeight(dp(a,44));legal.setOnClickListener(v->about.run());legal.setFocusable(true);stack.addView(legal);return screen;
     }
-    static Dialog sheet(Activity a,String title,String subtitle){
-        Dialog d=new Dialog(a,R.style.Theme_CineJoy_GlassDialog);d.requestWindowFeature(Window.FEATURE_NO_TITLE);
-        LimitedScroll scroll=new LimitedScroll(a);scroll.setVerticalScrollBarEnabled(false);scroll.setFillViewport(false);
-        LinearLayout content=column(a);content.setPadding(dp(a,20),dp(a,12),dp(a,20),dp(a,20));scroll.addView(content,new ScrollView.LayoutParams(-1,-2));
-        View handle=new View(a);GradientDrawable pill=new GradientDrawable();pill.setColor(0x55FFFFFF);pill.setCornerRadius(dp(a,3));handle.setBackground(pill);LinearLayout.LayoutParams hp=new LinearLayout.LayoutParams(dp(a,34),dp(a,4));hp.gravity=Gravity.CENTER_HORIZONTAL;hp.bottomMargin=dp(a,21);content.addView(handle,hp);
-        LinearLayout heading=row(a);LinearLayout words=column(a);words.addView(label(a,title,22,WHITE,true));if(subtitle!=null){gap(words,6);words.addView(label(a,subtitle,12,MUTED,false));}heading.addView(words,new LinearLayout.LayoutParams(0,-2,1));heading.addView(iconButton(a,"close","Close",d::dismiss),new LinearLayout.LayoutParams(dp(a,44),dp(a,44)));content.addView(heading);gap(content,22);
-        d.setContentView(scroll);d.setCanceledOnTouchOutside(true);d.setOnShowListener(ignored->{
-            Window w=d.getWindow();if(w==null)return;
-            int width=Math.min(a.getResources().getDisplayMetrics().widthPixels-dp(a,20),dp(a,480));
-            w.setBackgroundDrawable(surface(a,24,false));w.setLayout(width,-2);w.setGravity(Gravity.BOTTOM|Gravity.CENTER_HORIZONTAL);
-            WindowManager.LayoutParams p=w.getAttributes();p.dimAmount=.6f;p.y=dp(a,10);w.setAttributes(p);w.addFlags(WindowManager.LayoutParams.FLAG_DIM_BEHIND);
+    static Dialog sheet(Activity activity, String title, String subtitle) {
+        Dialog dialog = new Dialog(activity, R.style.Theme_CineJoy_GlassDialog);
+        dialog.requestWindowFeature(Window.FEATURE_NO_TITLE);
+        LinearLayout panel = column(activity);
+        panel.setPadding(dp(activity, 12), dp(activity, 4), dp(activity, 12), dp(activity, 8));
 
+        LinearLayout header = row(activity);
+        LinearLayout words = column(activity);
+        words.setPaddingRelative(dp(activity, 6), dp(activity, 8), dp(activity, 6), dp(activity, 8));
+        TextView heading = label(activity, title, 17, WHITE, true);
+        if (Build.VERSION.SDK_INT >= 28) heading.setAccessibilityHeading(true);
+        words.addView(heading);
+        if (subtitle != null) {
+            gap(words, 3);
+            words.addView(label(activity, subtitle, 12, MUTED, false));
+        }
+        header.addView(words, new LinearLayout.LayoutParams(0, -2, 1));
+        FrameLayout close = new FrameLayout(activity);
+        close.addView(icon(activity, "close", MUTED),
+                new FrameLayout.LayoutParams(dp(activity, 18), dp(activity, 18), Gravity.CENTER));
+        close.setContentDescription("Close");
+        close.setFocusable(true);
+        close.setBackground(new RippleDrawable(ColorStateList.valueOf(0x26FFFFFF), null, null));
+        close.setOnClickListener(view -> dialog.dismiss());
+        header.addView(close, new LinearLayout.LayoutParams(dp(activity, 48), dp(activity, 48)));
+        panel.addView(header, new LinearLayout.LayoutParams(-1, -2));
+
+        // Only the options scroll, so a refresh or long track list cannot remove the title or close icon.
+        LimitedScroll scroll = new LimitedScroll(activity);
+        scroll.setFillViewport(false);
+        LinearLayout content = column(activity);
+        content.setPadding(dp(activity, 3), 0, dp(activity, 3), 0);
+        scroll.addView(content, new ScrollView.LayoutParams(-1, -2));
+        panel.addView(scroll, new LinearLayout.LayoutParams(-1, -2));
+        dialog.setContentView(panel);
+        dialog.setCanceledOnTouchOutside(true);
+        dialog.setOnShowListener(ignored -> {
+            Window window = dialog.getWindow();
+            int available = activity.getResources().getDisplayMetrics().widthPixels - dp(activity, 24);
+            window.setBackgroundDrawable(surface(activity, 16, false));
+            window.setLayout(Math.min(available, dp(activity, 350)), -2);
+            window.setGravity(Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL);
+            WindowManager.LayoutParams params = window.getAttributes();
+            params.dimAmount = .42f;
+            params.y = dp(activity, 8);
+            window.setAttributes(params);
+            window.addFlags(WindowManager.LayoutParams.FLAG_DIM_BEHIND);
         });
-        d.getWindow().getDecorView().setTag(content);return d;
+        dialog.getWindow().getDecorView().setTag(content);
+        return dialog;
     }
     static LinearLayout content(Dialog dialog){return (LinearLayout)dialog.getWindow().getDecorView().getTag();}
     static Dialog message(Activity a,String title,String subtitle,String text,String positive,Runnable run){
-        Dialog dialog=sheet(a,title,subtitle);LinearLayout c=content(dialog);TextView body=label(a,text,14,MUTED,false);body.setLineSpacing(dp(a,6),1);body.setTextIsSelectable(true);c.addView(body,new LinearLayout.LayoutParams(-1,-2));gap(c,22);c.addView(action(a,run==null?"check":"copy",positive,true,()->{dialog.dismiss();if(run!=null)run.run();}),new LinearLayout.LayoutParams(-1,-2));return dialog;
+        Dialog dialog=sheet(a,title,subtitle);LinearLayout c=content(dialog);TextView body=label(a,text,14,MUTED,false);body.setLineSpacing(dp(a,3),1);body.setTextIsSelectable(true);c.addView(body,new LinearLayout.LayoutParams(-1,-2));gap(c,12);c.addView(action(a,run==null?"check":"copy",positive,true,()->{dialog.dismiss();if(run!=null)run.run();}),new LinearLayout.LayoutParams(-1,-2));return dialog;
     }
     private static View setting(Context c,String symbol,String title,String value,Runnable action){
         LinearLayout row=row(c);row.setPadding(dp(c,15),dp(c,17),dp(c,14),dp(c,17));row.setMinimumHeight(dp(c,60));
@@ -156,16 +209,21 @@ final class GlassUi {
     private static void divider(LinearLayout parent){View v=new View(parent.getContext());v.setBackgroundColor(0x12FFFFFF);LinearLayout.LayoutParams p=new LinearLayout.LayoutParams(-1,dp(parent.getContext(),1));p.leftMargin=dp(parent.getContext(),48);p.rightMargin=dp(parent.getContext(),16);parent.addView(v,p);}
     private static final class LimitedScroll extends ScrollView{
         LimitedScroll(Context c){super(c);}
-        @Override protected void onMeasure(int width,int height){int available=Math.round(getResources().getDisplayMetrics().heightPixels*.84f);super.onMeasure(width,MeasureSpec.makeMeasureSpec(Math.min(available,MeasureSpec.getSize(height)>0?MeasureSpec.getSize(height):available),MeasureSpec.AT_MOST));}
+        @Override protected void onMeasure(int width, int height) {
+            int maxBody = Math.round(getResources().getDisplayMetrics().heightPixels * .67f);
+            int available = MeasureSpec.getMode(height) == MeasureSpec.UNSPECIFIED
+                    ? maxBody : Math.min(maxBody, MeasureSpec.getSize(height));
+            super.onMeasure(width, MeasureSpec.makeMeasureSpec(available, MeasureSpec.AT_MOST));
+        }
     }
     static void styleToggle(Switch toggle){
-        toggle.setTextSize(15);toggle.setTextColor(WHITE);toggle.setTypeface(Typeface.create("sans-serif",Typeface.NORMAL));
+        toggle.setTextSize(14);toggle.setTextColor(WHITE);toggle.setTypeface(Typeface.create("sans-serif",Typeface.NORMAL));
         toggle.setThumbTintList(ColorStateList.valueOf(Color.WHITE));
         toggle.setTrackTintList(new ColorStateList(new int[][]{new int[]{android.R.attr.state_checked},new int[]{}},new int[]{0xFF3F8A1D,0xFF454545}));
         toggle.setMinimumHeight(dp(toggle.getContext(),48));
     }
     static void styleChoice(CompoundButton choice){
-        choice.setTextSize(15);choice.setTextColor(WHITE);
+        choice.setTextSize(14);choice.setTextColor(WHITE);
         choice.setButtonTintList(new ColorStateList(new int[][]{new int[]{android.R.attr.state_checked},new int[]{}},new int[]{WHITE,0xFF858585}));
         choice.setMinimumHeight(dp(choice.getContext(),48));
     }

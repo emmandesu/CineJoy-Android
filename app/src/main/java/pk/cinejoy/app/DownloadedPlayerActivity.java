@@ -169,6 +169,7 @@ public final class DownloadedPlayerActivity extends Activity {
                 () -> setFullscreen(!fullscreen), this::showSubtitles, this::showVideoFit, this::settings,
                 brightnessPercent(), percent -> windowBrightness(percent / 100f));
         root.addView(controls, new FrameLayout.LayoutParams(-1, -1));
+        if (state != null && state.getBoolean("controls-locked")) controls.setLocked(true);
         player = new PlatformVideo(this, playerView, this::playbackChanged, this::playbackError, text -> {
             if (subtitleNumber == 0) showCaption(text);
         });
@@ -277,7 +278,7 @@ public final class DownloadedPlayerActivity extends Activity {
 
     private Dialog sheet(String heading) {
         if (playerMenu != null) playerMenu.dismiss();
-        Dialog dialog = GlassUi.sheet(this, heading, title);
+        Dialog dialog = GlassUi.sheet(this, heading, null);
         WindowManager.LayoutParams attributes = dialog.getWindow().getAttributes();
         attributes.screenBrightness = getWindow().getAttributes().screenBrightness;
         dialog.getWindow().setAttributes(attributes);
@@ -294,11 +295,10 @@ public final class DownloadedPlayerActivity extends Activity {
 
     private void option(Dialog dialog, String icon, String name, boolean selected, Runnable action) {
         LinearLayout content = GlassUi.content(dialog);
-        content.addView(GlassUi.pillAction(this, selected ? "check" : icon, name, selected, () -> {
+        content.addView(GlassUi.menuItem(this, icon, name, selected, () -> {
             dialog.dismiss();
             action.run();
         }), new LinearLayout.LayoutParams(-1, -2));
-        GlassUi.gap(content, 8);
     }
 
     private void settings() {
@@ -541,6 +541,7 @@ public final class DownloadedPlayerActivity extends Activity {
         state.putLong("position", position);
         state.putBoolean("playing", playing);
         state.putBoolean("fullscreen", fullscreen);
+        state.putBoolean("controls-locked", controls != null && controls.locked());
         state.putInt("normal-orientation", normalOrientation);
         state.putFloat("speed", speed);
         state.putFloat("brightness", getWindow().getAttributes().screenBrightness);
