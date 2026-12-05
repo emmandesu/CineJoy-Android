@@ -19,14 +19,15 @@ import android.os.Build;
 import android.os.Handler;
 import android.os.Looper;
 import android.os.ParcelFileDescriptor;
+import android.provider.Settings;
 import android.view.Gravity;
 import android.view.View;
+import android.view.WindowManager;
 import android.webkit.MimeTypeMap;
 import android.widget.FrameLayout;
 import android.widget.LinearLayout;
 import android.widget.TextView;
 import android.widget.Toast;
-import android.widget.VideoView;
 import androidx.core.graphics.Insets;
 import androidx.core.view.ViewCompat;
 import androidx.core.view.WindowCompat;
@@ -46,11 +47,12 @@ public final class DownloadedPlayerActivity extends Activity {
     private static final String MIME = "mime";
     private static final String DOWNLOAD_ID = "download-id";
     private static final String START_OVER = "start-over";
+    private static final String VIDEO_FIT = "video-fit";
     private Uri file;
     private String title;
     private String mime;
     private FrameLayout videoRegion;
-    private VideoView playerView;
+    private OfflineVideoView playerView;
     private TextView timedText;
     private SubtitlePictureView subtitlePicture;
     private OfflinePlayerControls controls;
@@ -149,7 +151,8 @@ public final class DownloadedPlayerActivity extends Activity {
         FrameLayout root = new FrameLayout(this);
         root.setBackgroundColor(Color.BLACK);
         videoRegion = new FrameLayout(this);
-        playerView = new VideoView(this);
+        playerView = new OfflineVideoView(this);
+        playerView.fit(OfflineVideoView.Fit.fromPreference(getPreferences(MODE_PRIVATE).getString(VIDEO_FIT, null)));
         videoRegion.addView(playerView, new FrameLayout.LayoutParams(-1, -1, Gravity.CENTER));
         timedText = GlassUi.label(this, "", 17, Color.WHITE, true);
         timedText.setGravity(Gravity.CENTER);
@@ -161,8 +164,10 @@ public final class DownloadedPlayerActivity extends Activity {
         subtitlePicture = new SubtitlePictureView(playerView);
         videoRegion.addView(subtitlePicture, new FrameLayout.LayoutParams(-1, -1));
         root.addView(videoRegion, new FrameLayout.LayoutParams(-1, -1));
+        if (state != null) windowBrightness(state.getFloat("brightness", WindowManager.LayoutParams.BRIGHTNESS_OVERRIDE_NONE));
         controls = new OfflinePlayerControls(this, title, this::goBack,
-                () -> setFullscreen(!fullscreen), this::showSubtitles, this::settings);
+                () -> setFullscreen(!fullscreen), this::showSubtitles, this::settings,
+                brightnessPercent(), percent -> windowBrightness(percent / 100f));
         root.addView(controls, new FrameLayout.LayoutParams(-1, -1));
         player = new PlatformVideo(this, playerView, this::playbackChanged, this::playbackError, text -> {
             if (subtitleNumber == 0) showCaption(text);
@@ -248,7 +253,22 @@ public final class DownloadedPlayerActivity extends Activity {
         if (controls != null) updateSystemBars();
     }
 
+    private int brightnessPercent() {
+        float override = getWindow().getAttributes().screenBrightness;
+        if (override >= 0) return Math.round(100 * override);
+        int systemLevel = Settings.System.getInt(getContentResolver(), Settings.System.SCREEN_BRIGHTNESS, 128);
+        return Math.round(100f * systemLevel / 255);
+    }
+
+    private void windowBrightness(float brightness) {
+        WindowManager.LayoutParams attributes = getWindow().getAttributes();
+        if (attributes.screenBrightness == brightness) return;
+        attributes.screenBrightness = brightness;
+        getWindow().setAttributes(attributes);
+    }
+
     private void goBack() {
+        if (controls != null && controls.unlockIfLocked()) return;
         if (fullscreen) setFullscreen(false);
         else finish();
     }
@@ -258,6 +278,9 @@ public final class DownloadedPlayerActivity extends Activity {
     private Dialog sheet(String heading) {
         if (playerMenu != null) playerMenu.dismiss();
         Dialog dialog = GlassUi.sheet(this, heading, title);
+        WindowManager.LayoutParams attributes = dialog.getWindow().getAttributes();
+        attributes.screenBrightness = getWindow().getAttributes().screenBrightness;
+        dialog.getWindow().setAttributes(attributes);
         playerMenu = dialog;
         controls.menuOpen(true);
         dialog.setOnDismissListener(ignored -> {
@@ -281,9 +304,21 @@ public final class DownloadedPlayerActivity extends Activity {
     private void settings() {
         if (player == null) return;
         Dialog dialog = sheet("Playback settings");
+        option(dialog, "fullscreen", "Video fit", false, this::showVideoFit);
         option(dialog, "sliders", "Playback speed", false, this::showSpeeds);
         option(dialog, "activity", "Audio track", false, this::showAudioTracks);
         option(dialog, "external", "Play in external player", false, this::external);
+        dialog.show();
+    }
+
+    private void showVideoFit() {
+        Dialog dialog = sheet("Video fit");
+        for (OfflineVideoView.Fit fit : OfflineVideoView.Fit.values()) {
+            option(dialog, "fullscreen", fit.label, playerView.fit() == fit, () -> {
+                playerView.fit(fit);
+                getPreferences(MODE_PRIVATE).edit().putString(VIDEO_FIT, fit.name()).apply();
+            });
+        }
         dialog.show();
     }
 
@@ -509,6 +544,7 @@ public final class DownloadedPlayerActivity extends Activity {
         state.putBoolean("fullscreen", fullscreen);
         state.putInt("normal-orientation", normalOrientation);
         state.putFloat("speed", speed);
+        state.putFloat("brightness", getWindow().getAttributes().screenBrightness);
         state.putLong("embedded-subtitle", subtitleNumber);
     }
 

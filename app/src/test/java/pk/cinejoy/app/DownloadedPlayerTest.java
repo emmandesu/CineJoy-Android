@@ -4,9 +4,13 @@ import android.content.Context;
 import android.content.Intent;
 import android.content.pm.ActivityInfo;
 import android.net.Uri;
+import android.os.Bundle;
+import android.provider.Settings;
 import android.view.View;
 import android.view.ViewGroup;
 import android.widget.VideoView;
+import android.widget.SeekBar;
+import android.view.accessibility.AccessibilityNodeInfo;
 import java.util.ArrayList;
 import org.junit.Test;
 import org.junit.runner.RunWith;
@@ -15,6 +19,8 @@ import org.robolectric.RobolectricTestRunner;
 import org.robolectric.RuntimeEnvironment;
 import org.robolectric.android.controller.ActivityController;
 import org.robolectric.annotation.Config;
+import org.robolectric.shadows.ShadowDialog;
+import org.robolectric.util.ReflectionHelpers;
 import static org.junit.Assert.*;
 
 @RunWith(RobolectricTestRunner.class)
@@ -57,6 +63,88 @@ public final class DownloadedPlayerTest {
             assertSame(fullscreen, button(root, "Fullscreen"));
             assertFalse(activity.isFinishing());
         }
+    }
+
+    @Test public void cropFillsWhileStretchUsesTheExactViewport() {
+        OfflineVideoView view = new OfflineVideoView(RuntimeEnvironment.getApplication());
+        // Emulate the video dimensions VideoView receives from the platform decoder.
+        ReflectionHelpers.setField(view, "mVideoWidth", 1920);
+        ReflectionHelpers.setField(view, "mVideoHeight", 1080);
+
+        assertSize(view, 360, 640, 360, 202);
+        view.fit(OfflineVideoView.Fit.CROP);
+        assertSize(view, 360, 640, 1138, 640);
+        assertSize(view, 720, 360, 720, 405);
+        view.fit(OfflineVideoView.Fit.STRETCH);
+        assertSize(view, 360, 640, 360, 640);
+        view.fit(OfflineVideoView.Fit.ORIGINAL);
+        assertSize(view, 2000, 2000, 1920, 1080);
+        assertSize(view, 360, 640, 360, 203);
+    }
+
+    @Test public void videoFitPickerAppliesAndRemembersTheSelection() {
+        Context app = RuntimeEnvironment.getApplication();
+        Intent intent = new Intent(app, DownloadedPlayerActivity.class)
+                .setData(Uri.parse("content://test/downloads/video.mkv")).putExtra("title", "Local test");
+        try (ActivityController<DownloadedPlayerActivity> controller =
+                     Robolectric.buildActivity(DownloadedPlayerActivity.class, intent).create()) {
+            View root = controller.get().findViewById(android.R.id.content);
+            OfflineVideoView video = (OfflineVideoView) videoView(root);
+            assertEquals(OfflineVideoView.Fit.FIT, video.fit());
+            assertTrue(button(root, "Settings").performClick());
+            assertTrue(button(GlassUi.content(ShadowDialog.getLatestDialog()), "Video fit").performClick());
+            assertTrue(button(GlassUi.content(ShadowDialog.getLatestDialog()), "Crop to fill").performClick());
+            assertEquals(OfflineVideoView.Fit.CROP, video.fit());
+            assertTrue(button(root, "Fullscreen").performClick());
+            assertSame(video, videoView(root));
+            assertEquals(OfflineVideoView.Fit.CROP, video.fit());
+        }
+        try (ActivityController<DownloadedPlayerActivity> controller =
+                     Robolectric.buildActivity(DownloadedPlayerActivity.class, intent).create()) {
+            View root = controller.get().findViewById(android.R.id.content);
+            assertEquals(OfflineVideoView.Fit.CROP, ((OfflineVideoView) videoView(root)).fit());
+        }
+    }
+
+    @Test public void brightnessChangesThePlayerWindowAndLockDisablesTheControls() {
+        Context app = RuntimeEnvironment.getApplication();
+        Intent intent = new Intent(app, DownloadedPlayerActivity.class)
+                .setData(Uri.parse("content://test/downloads/video.mkv")).putExtra("title", "Local test");
+        try (ActivityController<DownloadedPlayerActivity> controller =
+                     Robolectric.buildActivity(DownloadedPlayerActivity.class, intent).create().visible()) {
+            DownloadedPlayerActivity activity = controller.get();
+            View root = activity.findViewById(android.R.id.content);
+            SeekBar brightness = (SeekBar) button(root, "Screen brightness");
+            int systemBrightness = Settings.System.getInt(app.getContentResolver(), Settings.System.SCREEN_BRIGHTNESS, 128);
+            Bundle progress = new Bundle();
+            progress.putFloat(AccessibilityNodeInfo.ACTION_ARGUMENT_PROGRESS_VALUE, 75);
+            assertTrue(brightness.performAccessibilityAction(
+                    AccessibilityNodeInfo.AccessibilityAction.ACTION_SET_PROGRESS.getId(), progress));
+            assertEquals(0.75f, activity.getWindow().getAttributes().screenBrightness, 0.001f);
+            assertEquals(systemBrightness,
+                    Settings.System.getInt(app.getContentResolver(), Settings.System.SCREEN_BRIGHTNESS, 128));
+
+            View settings = button(root, "Settings");
+            View lock = button(root, "Lock controls");
+            assertTrue(settings.isShown());
+            assertTrue(lock.performClick());
+            assertFalse(settings.isShown());
+            assertFalse(brightness.isShown());
+            assertSame(lock, button(root, "Unlock controls"));
+            assertTrue(lock.isShown());
+            activity.onBackPressed();
+            assertFalse(activity.isFinishing());
+            assertTrue(settings.isShown());
+            assertTrue(brightness.isShown());
+            assertSame(lock, button(root, "Lock controls"));
+        }
+    }
+
+    private static void assertSize(OfflineVideoView view, int width, int height, int expectedWidth, int expectedHeight) {
+        view.measure(View.MeasureSpec.makeMeasureSpec(width, View.MeasureSpec.EXACTLY),
+                View.MeasureSpec.makeMeasureSpec(height, View.MeasureSpec.EXACTLY));
+        assertEquals(expectedWidth, view.getMeasuredWidth());
+        assertEquals(expectedHeight, view.getMeasuredHeight());
     }
 
     private static VideoView videoView(View root) {

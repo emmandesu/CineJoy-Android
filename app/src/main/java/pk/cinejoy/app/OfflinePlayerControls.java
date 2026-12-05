@@ -13,6 +13,7 @@ import android.widget.FrameLayout;
 import android.widget.LinearLayout;
 import android.widget.SeekBar;
 import android.widget.TextView;
+import java.util.function.IntConsumer;
 
 @SuppressLint("ViewConstructor")
 final class OfflinePlayerControls extends FrameLayout {
@@ -21,6 +22,11 @@ final class OfflinePlayerControls extends FrameLayout {
     private final View touchTarget;
     private final FrameLayout playback;
     private final LinearLayout.LayoutParams playbackSpacing;
+    private final LinearLayout.LayoutParams rewindSpacing;
+    private final LinearLayout.LayoutParams forwardSpacing;
+    private final FrameLayout brightnessPanel;
+    private final SeekBar brightness;
+    private final FrameLayout lockButton;
     private final LinearLayout fullscreen;
     private final TextView elapsed;
     private final TextView length;
@@ -29,13 +35,15 @@ final class OfflinePlayerControls extends FrameLayout {
     private final Runnable hide = () -> setControlsVisible(false);
     private PlatformVideo player;
     private boolean scrubbing;
+    private boolean adjustingBrightness;
+    private boolean locked;
     private boolean menuOpen;
     private boolean showingPause;
     private boolean fullscreenOn;
     private boolean wasPlaying;
 
     OfflinePlayerControls(Context context, String title, Runnable back, Runnable toggleFullscreen,
-                          Runnable subtitles, Runnable settings) {
+                          Runnable subtitles, Runnable settings, int initialBrightness, IntConsumer changeBrightness) {
         super(context);
         touchTarget = new View(context);
         touchTarget.setFocusable(true);
@@ -67,7 +75,8 @@ final class OfflinePlayerControls extends FrameLayout {
         FrameLayout rewind = skip("skip-back", "Back 10 seconds", () -> {
             if (player != null) player.seekBy(-10_000);
         });
-        middle.addView(rewind, new LinearLayout.LayoutParams(dp(60), dp(60)));
+        rewindSpacing = new LinearLayout.LayoutParams(dp(60), dp(60));
+        middle.addView(rewind, rewindSpacing);
         playback = new FrameLayout(context);
         touchButton(playback, "Play", this::togglePlayback);
         playbackSpacing = new LinearLayout.LayoutParams(dp(76), dp(72));
@@ -75,7 +84,8 @@ final class OfflinePlayerControls extends FrameLayout {
         FrameLayout forward = skip("skip-forward", "Forward 10 seconds", () -> {
             if (player != null) player.seekBy(10_000);
         });
-        middle.addView(forward, new LinearLayout.LayoutParams(dp(60), dp(60)));
+        forwardSpacing = new LinearLayout.LayoutParams(dp(60), dp(60));
+        middle.addView(forward, forwardSpacing);
         overlay.addView(middle, new LayoutParams(-2, -2, Gravity.CENTER));
         updatePlayButton();
 
@@ -85,17 +95,7 @@ final class OfflinePlayerControls extends FrameLayout {
         elapsed = GlassUi.label(context, "0:00", 13, GlassUi.WHITE, true);
         elapsed.setMinWidth(dp(40));
         times.addView(elapsed);
-        timeline = new SeekBar(context);
-        timeline.setMax(SEEK_STEPS);
-        timeline.setSplitTrack(false);
-        timeline.setProgressDrawable(context.getDrawable(R.drawable.offline_seek_track));
-        timeline.setProgressTintList(null);
-        timeline.setProgressBackgroundTintList(null);
-        timeline.setThumbTintList(null);
-        timeline.setThumb(context.getDrawable(R.drawable.offline_seek_thumb));
-        timeline.setThumbOffset(dp(5));
-        timeline.setPadding(dp(5), 0, dp(5), 0);
-        timeline.setContentDescription("Playback position");
+        timeline = seekBar(context, "Playback position", SEEK_STEPS);
         LinearLayout.LayoutParams bar = new LinearLayout.LayoutParams(0, dp(44), 1);
         bar.setMargins(dp(8), 0, dp(8), 0);
         times.addView(timeline, bar);
@@ -138,7 +138,89 @@ final class OfflinePlayerControls extends FrameLayout {
                 resetHide();
             }
         });
-        setControlsVisible(true);
+        brightnessPanel = new FrameLayout(context);
+        brightnessPanel.setBackground(sidePill());
+        LayoutParams sun = new LayoutParams(dp(19), dp(19), Gravity.TOP | Gravity.CENTER_HORIZONTAL);
+        sun.topMargin = dp(7);
+        brightnessPanel.addView(GlassUi.icon(context, "brightness", GlassUi.WHITE), sun);
+        brightness = seekBar(context, "Screen brightness", 100);
+        brightness.setMin(5);
+        brightness.setProgress(initialBrightness);
+        brightness.setLayoutDirection(LAYOUT_DIRECTION_LTR);
+        brightness.setRotation(-90);
+        LayoutParams slider = new LayoutParams(dp(122), dp(44), Gravity.CENTER);
+        slider.topMargin = dp(12);
+        brightnessPanel.addView(brightness, slider);
+        LayoutParams left = new LayoutParams(dp(48), dp(150), Gravity.START | Gravity.CENTER_VERTICAL);
+        left.setMarginStart(dp(8));
+        left.bottomMargin = dp(18);
+        overlay.addView(brightnessPanel, left);
+        brightness.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
+            @Override public void onStartTrackingTouch(SeekBar bar) {
+                adjustingBrightness = true;
+                resetHide();
+            }
+
+            @Override public void onProgressChanged(SeekBar bar, int progress, boolean fromUser) {
+                if (fromUser && !locked) {
+                    changeBrightness.accept(progress);
+                    resetHide();
+                }
+            }
+
+            @Override public void onStopTrackingTouch(SeekBar bar) {
+                adjustingBrightness = false;
+                resetHide();
+            }
+        });
+
+        lockButton = new FrameLayout(context);
+        touchButton(lockButton, "Lock controls", () -> setLocked(!locked));
+        lockButton.setBackground(new RippleDrawable(ColorStateList.valueOf(0x38FFFFFF), sidePill(), null));
+        LayoutParams right = new LayoutParams(dp(48), dp(48), Gravity.END | Gravity.CENTER_VERTICAL);
+        right.setMarginEnd(dp(8));
+        right.bottomMargin = dp(18);
+        addView(lockButton, right);
+        setLocked(false);
+    }
+
+    private SeekBar seekBar(Context context, String label, int max) {
+        SeekBar bar = new SeekBar(context);
+        bar.setMax(max);
+        bar.setSplitTrack(false);
+        bar.setProgressDrawable(context.getDrawable(R.drawable.offline_seek_track));
+        bar.setProgressTintList(null);
+        bar.setProgressBackgroundTintList(null);
+        bar.setThumbTintList(null);
+        bar.setThumb(context.getDrawable(R.drawable.offline_seek_thumb));
+        bar.setThumbOffset(dp(5));
+        bar.setPadding(dp(5), 0, dp(5), 0);
+        bar.setContentDescription(label);
+        return bar;
+    }
+
+    private GradientDrawable sidePill() {
+        GradientDrawable background = new GradientDrawable();
+        background.setColor(0xAA15191A);
+        background.setCornerRadius(dp(24));
+        background.setStroke(dp(1), 0x30FFFFFF);
+        return background;
+    }
+
+    private void setLocked(boolean lock) {
+        locked = lock;
+        touchTarget.setVisibility(lock ? INVISIBLE : VISIBLE);
+        lockButton.removeAllViews();
+        lockButton.addView(GlassUi.icon(getContext(), lock ? "lock" : "unlock", lock ? GlassUi.GREEN : GlassUi.WHITE),
+                new LayoutParams(dp(23), dp(23), Gravity.CENTER));
+        lockButton.setContentDescription(lock ? "Unlock controls" : "Lock controls");
+        setControlsVisible(!locked);
+    }
+
+    boolean unlockIfLocked() {
+        if (!locked) return false;
+        setLocked(false);
+        return true;
     }
 
     private int dp(int value) { return GlassUi.dp(getContext(), value); }
@@ -202,10 +284,18 @@ final class OfflinePlayerControls extends FrameLayout {
     }
 
     @Override protected void onMeasure(int widthSpec, int heightSpec) {
-        int width = MeasureSpec.getSize(widthSpec);
-        int height = MeasureSpec.getSize(heightSpec);
-        int spacing = dp(width > height && width >= dp(550) ? 37 : 12);
+        int width = MeasureSpec.getSize(widthSpec) - getPaddingLeft() - getPaddingRight();
+        int height = MeasureSpec.getSize(heightSpec) - getPaddingTop() - getPaddingBottom();
+        boolean narrow = width < dp(332);
+        int spacing = dp(narrow ? 4 : 12);
+        if (width > height && width >= dp(550)) spacing = dp(37);
         if (playbackSpacing.leftMargin != spacing) playbackSpacing.setMargins(spacing, 0, spacing, 0);
+        playbackSpacing.width = dp(narrow ? 64 : 76);
+        rewindSpacing.width = dp(narrow ? 48 : 60);
+        forwardSpacing.width = rewindSpacing.width;
+        int sliderLength = Math.max(dp(52), Math.min(dp(122), height - dp(172)));
+        brightness.getLayoutParams().width = sliderLength;
+        brightnessPanel.getLayoutParams().height = sliderLength + dp(28);
         super.onMeasure(widthSpec, heightSpec);
     }
 
@@ -250,7 +340,7 @@ final class OfflinePlayerControls extends FrameLayout {
         playback.setContentDescription(pause ? "Pause" : "Play");
     }
 
-    private boolean canSeek() { return player != null && player.canSeek(); }
+    private boolean canSeek() { return !locked && player != null && player.canSeek(); }
 
     private void update() {
         removeCallbacks(tick);
@@ -275,9 +365,11 @@ final class OfflinePlayerControls extends FrameLayout {
     private boolean overlayVisible() { return overlay.getVisibility() == VISIBLE; }
 
     private void setControlsVisible(boolean visible) {
-        overlay.setVisibility(visible ? VISIBLE : INVISIBLE);
-        touchTarget.setContentDescription(visible ? "Hide playback controls" : "Show playback controls");
-        if (visible) update();
+        boolean show = visible && !locked;
+        overlay.setVisibility(show ? VISIBLE : INVISIBLE);
+        lockButton.setVisibility(locked || show ? VISIBLE : INVISIBLE);
+        touchTarget.setContentDescription(show ? "Hide playback controls" : "Show playback controls");
+        if (show) update();
         else removeCallbacks(tick);
         resetHide();
     }
@@ -286,7 +378,7 @@ final class OfflinePlayerControls extends FrameLayout {
         removeCallbacks(hide);
         AccessibilityManager accessibility = getContext().getSystemService(AccessibilityManager.class);
         boolean exploring = accessibility != null && accessibility.isTouchExplorationEnabled();
-        if (overlayVisible() && player != null && player.isPlaying() && !scrubbing && !menuOpen && !exploring) {
+        if (overlayVisible() && player != null && player.isPlaying() && !scrubbing && !adjustingBrightness && !menuOpen && !exploring) {
             postDelayed(hide, 3500);
         }
     }

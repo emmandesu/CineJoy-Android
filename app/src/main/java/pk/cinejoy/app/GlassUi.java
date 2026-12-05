@@ -200,6 +200,12 @@ final class GlassUi {
                 case "skip-forward":c.drawArc(4,4,20,20,230,-310,false,p);path(c,20,3,20,10,13,10);break;
                 case "fullscreen":path(c,3,9,3,3,9,3);path(c,15,3,21,3,21,9);path(c,3,15,3,21,9,21);path(c,15,21,21,21,21,15);break;
                 case "fullscreen-exit":path(c,3,8,8,8,8,3);path(c,16,3,16,8,21,8);path(c,8,21,8,16,3,16);path(c,16,21,16,16,21,16);break;
+                case "brightness":c.drawCircle(12,12,4,p);for(int ray=0;ray<8;ray++){line(c,12,2,12,5);c.rotate(45,12,12);}break;
+                case "lock":case "unlock":
+                    c.drawRoundRect(5,10,19,21,2,2,p);line(c,12,14,12,17);
+                    if(name.equals("lock")){c.drawArc(8,3,16,11,180,180,false,p);line(c,8,7,8,10);line(c,16,7,16,10);}
+                    else{c.drawArc(8,3,16,11,180,180,false,p);line(c,8,7,8,10);}
+                    break;
                 case "subtitles":c.drawRoundRect(3,5,21,19,2,2,p);line(c,6,10,10,10);line(c,13,10,18,10);line(c,6,14,13,14);line(c,16,14,18,14);break;
                 case "menu":line(c,4,6,20,6);line(c,4,12,20,12);line(c,4,18,20,18);break;
                 case "info":c.drawCircle(12,12,9,p);line(c,12,11,12,17);c.drawCircle(12,7,0.4f,p);break;

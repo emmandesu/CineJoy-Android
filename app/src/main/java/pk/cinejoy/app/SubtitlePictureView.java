@@ -31,6 +31,7 @@ final class SubtitlePictureView extends View {
     SubtitlePictureView(View video) {
         super(video.getContext());
         this.video = video;
+        video.addOnLayoutChangeListener((view, l, t, r, b, oldLeft, oldTop, oldRight, oldBottom) -> invalidate());
         setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_NO);
     }
 
@@ -52,6 +53,7 @@ final class SubtitlePictureView extends View {
         float left = video.getLeft() - getLeft();
         float top = video.getTop() - getTop();
         int save = canvas.save();
+        canvas.clipRect(0, 0, getWidth(), getHeight());
         canvas.clipRect(left, top, left + video.getWidth(), top + video.getHeight());
         for (Layer layer : layers) {
             float x = left + layer.x * scaleX, y = top + layer.y * scaleY;
