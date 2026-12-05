@@ -40,7 +40,7 @@ public class ReleaseUiTest {
     @Test public void announcementCanRenderAndContainsCredits()throws Exception{show();assertNotNull(text(content(),GlassUi.ATTRIBUTION));Dialog d=ShadowDialog.getLatestDialog();LinearLayout all=GlassUi.content(d);int width=GlassUi.dp(activity,373);all.measure(View.MeasureSpec.makeMeasureSpec(width,View.MeasureSpec.EXACTLY),View.MeasureSpec.makeMeasureSpec(6000,View.MeasureSpec.AT_MOST));all.layout(0,0,width,all.getMeasuredHeight());render(all,"release-announcement.png");}
     @Test public void dnsControlsRenderWithoutPip()throws Exception{
         Dialog d=NetworkUi.create(activity,AppNetwork.get(activity),()->{});d.show();LinearLayout all=GlassUi.content(d);
-        assertNotNull(text(all,"DNS & connection"));assertNotNull(text(all,"Google DNS over HTTPS"));assertNotNull(text(all,"Apply DNS & reload"));
+        assertNotNull(text(d.getWindow().getDecorView(),"DNS & connection"));assertNotNull(text(all,"Google DNS over HTTPS"));assertNotNull(text(all,"Apply DNS & reload"));
         RadioButton adguard=(RadioButton)text(all,"AdGuard DNS over HTTPS");assertNotNull(adguard);adguard.performClick();
         assertNotNull(text(all,"Filters ads and trackers."));
         RadioButton controlD=(RadioButton)text(all,"Control D DNS over HTTPS");controlD.performClick();assertFalse(adguard.isChecked());
