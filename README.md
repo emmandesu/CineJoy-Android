@@ -14,7 +14,7 @@ An unofficial Android app for CineJoy, made by EMFLO. Requires Android 8.0 or ne
 - Embedded MKV subtitles in SRT, ASS/SSA, WebVTT, and Blu-ray PGS
 - Custom DNS with AdGuard, Cloudflare, Control D, Google, Quad9, or your system DNS
 - Open supported CineJoy links in the app, including sign-in returns from Trakt and Simkl
-- Live and bundled website modes, with updates and rollback for the bundled files
+- Bundled website assets with updates and rollback
 - In-app APK updates from GitHub
 - App tools for sharing or reloading pages, checking connection details, and exporting logs
 - A winking CineJoy logo at startup

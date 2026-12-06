@@ -309,6 +309,20 @@ final class GlassUi {
         @Override protected void onDraw(Canvas c){super.onDraw(c);int save=c.save();c.scale(getWidth()/24f,getHeight()/24f);
             switch(name){
                 case "download":line(c,12,3,12,15);path(c,7,10,12,15,17,10);path(c,4,15,4,20,20,20,20,15);break;
+                case "package-update":
+                    c.drawRoundRect(4,10,20,22,2,2,p);path(c,4,14,8,14);path(c,16,14,20,14);
+                    line(c,12,2,12,15);path(c,8,11,12,15,16,11);break;
+                case "link":
+                    c.save();c.rotate(-45,12,12);c.drawRoundRect(2,8,11,16,4,4,p);
+                    c.drawRoundRect(13,8,22,16,4,4,p);line(c,8,12,16,12);c.restore();break;
+                case "cookie":
+                    c.drawCircle(12,12,9,p);c.drawCircle(9,8,.55f,p);c.drawCircle(15,10,.55f,p);
+                    c.drawCircle(8,14,.55f,p);c.drawCircle(14,16,.55f,p);break;
+                case "document":
+                    path(c,6,3,14,3,19,8,19,21,6,21,6,3);path(c,14,3,14,8,19,8);
+                    line(c,9,12,16,12);line(c,9,16,15,16);break;
+                case "sparkle":
+                    path(c,12,3,14.5f,9.5f,21,12,14.5f,14.5f,12,21,9.5f,14.5f,3,12,9.5f,9.5f,12,3);break;
                 case "reload":c.drawArc(4,4,20,20,40,295,false,p);path(c,20,3,20,8,15,8);break;
                 case "wifi":case "wifi-off":c.drawArc(2,5,22,23,225,90,false,p);c.drawArc(6,10,18,22,225,90,false,p);c.drawCircle(12,19,1,p);if(name.equals("wifi-off"))line(c,3,3,21,21);break;
                 case "pip":c.drawRoundRect(2,4,22,20,2,2,p);c.drawRoundRect(12,11,19,17,1,1,p);break;

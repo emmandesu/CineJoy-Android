@@ -60,7 +60,6 @@ public class MainActivity extends Activity {
     private boolean networkReady;
     private View custom;
     private WebChromeClient.CustomViewCallback customCallback;
-    private volatile boolean liveMode;
     private boolean destroyed,resumed;
     private String currentUrl=HOME,lastError="No connection errors reported.",lastJsError="None";
     private int loadGeneration;
@@ -68,17 +67,17 @@ public class MainActivity extends Activity {
 
     @Override public void onCreate(Bundle state){
         super.onCreate(state);
-        liveMode=getPreferences(MODE_PRIVATE).getBoolean("live",false);
+        boolean restoringLiveWebsite = state != null && state.getBoolean("live", false);
         logs=DebugLog.get(this);logs.record("INFO","app","Activity created");logs.record("INFO","native-core",RustCore.info());
         appNetwork=AppNetwork.get(this);publicResources=new PublicResources(appNetwork,logs);
         browserLinks=new BrowserLinks(this,logs,this::handleIncomingLink);
         bundle=SiteBundle.get(this,logs);
-        if(state==null&&!liveMode&&bundle.pending())bundle.apply();
+        if((state==null||restoringLiveWebsite)&&bundle.pending())bundle.apply();
         announcement=new ReleaseAnnouncement(this,state!=null&&state.getBoolean("release-shown",false));
         try{readinessScript=bundle.read("android-ready.js");}catch(java.io.IOException e){throw new IllegalStateException("Missing readiness script",e);}
         buildViews();downloads=new Downloads(this,logs,appNetwork,()->web.getSettings().getUserAgentString(),this::open,
                 (movie,result)->withDownloadMovie(web.getUrl(),movie,result));configureWebView();watchConnectivity();
-        diagnosticUi=new DiagnosticsUi(this,logs,bundle,()->{if(debugBridge!=null)debugBridge.sync();},()->{setLive(false);open(currentUrl);},this::networkSettings);
+        diagnosticUi=new DiagnosticsUi(this,logs,bundle,()->{if(debugBridge!=null)debugBridge.sync();},()->{web.stopLoading();web.clearCache(true);open(currentUrl);},this::networkSettings);
         appUpdates = new AppUpdateUi(this, this::scheduleAnnouncement);
         updatePromptShown = state != null && state.getBoolean("update-prompt-shown");
         appUpdates.start();
@@ -108,13 +107,13 @@ public class MainActivity extends Activity {
         });}
         catch(java.io.IOException e){throw new IllegalStateException("Missing site adapter",e);}
         if(Build.VERSION.SDK_INT>=33)getOnBackInvokedDispatcher().registerOnBackInvokedCallback(0,this::back);
-        if(state!=null){currentUrl=state.getString("url",HOME);liveMode=state.getBoolean("live",liveMode);}
+        if(state!=null)currentUrl=state.getString("url",HOME);
         appNetwork.apply(appNetwork.mode(),error->{
             if(destroyed)return;
             if(error!=null){showError("DNS setup could not finish",error);return;}
             networkReady=true;
             if(handleLinkIntent(getIntent())){ /* Valid return opened after DNS is ready. */ }
-            else if(state==null||web.restoreState(state)==null)open(currentUrl);
+            else if(state==null||restoringLiveWebsite||web.restoreState(state)==null)open(currentUrl);
             else {beginLoading();checkReady(loadGeneration);}
             bundle.autoCheck();
         });
@@ -147,12 +146,12 @@ public class MainActivity extends Activity {
         CookieManager.getInstance().setAcceptCookie(true);CookieManager.getInstance().setAcceptThirdPartyCookies(web,getPreferences(MODE_PRIVATE).getBoolean("playerCookies",true));
         WebView.setWebContentsDebuggingEnabled((getApplicationInfo().flags&ApplicationInfo.FLAG_DEBUGGABLE)!=0);
         ServiceWorkerController.getInstance().setServiceWorkerClient(new ServiceWorkerClient(){
-            @Override public WebResourceResponse shouldInterceptRequest(WebResourceRequest r){WebResourceResponse publicResponse=publicResources.intercept(r);return publicResponse!=null?publicResponse:liveMode||!"GET".equals(r.getMethod())?null:bundle.intercept(r.getUrl().toString(),r.isForMainFrame());}
+            @Override public WebResourceResponse shouldInterceptRequest(WebResourceRequest r){WebResourceResponse publicResponse=publicResources.intercept(r);return publicResponse!=null?publicResponse:!"GET".equals(r.getMethod())?null:bundle.intercept(r.getUrl().toString(),r.isForMainFrame());}
         });
         web.setWebViewClient(new WebViewClient(){
             @Override public WebResourceResponse shouldInterceptRequest(WebView v,WebResourceRequest r){
                 WebResourceResponse publicResponse=publicResources.intercept(r);if(publicResponse!=null)return publicResponse;
-                if(liveMode||!"GET".equals(r.getMethod()))return null;
+                if(!"GET".equals(r.getMethod()))return null;
                 return bundle.intercept(r.getUrl().toString(),r.isForMainFrame());
             }
             @Override public boolean shouldOverrideUrlLoading(WebView v,WebResourceRequest r){
@@ -301,7 +300,7 @@ public class MainActivity extends Activity {
                     @Override public void onComplete(long request){
                         if(destroyed||!startup.rendered(generation))return;
                         pageReady=true;navigationProgress.setVisibility(View.GONE);removeError();
-                        if(!liveMode)bundle.confirm();logs.record("INFO","page","Frontend rendered · "+(liveMode?"Live website":bundle.source()));
+                        bundle.confirm();logs.record("INFO","page","Frontend rendered · "+bundle.source());
                         if(loading.getVisibility()==View.VISIBLE)loading.finish(()->{if(!destroyed)updateAppTools();});else updateAppTools();
                     }
                 });
@@ -317,7 +316,7 @@ public class MainActivity extends Activity {
         processingAuthReturn=AuthPolicy.callbackProvider(url)!=null;
         currentUrl=AuthPolicy.displayUrl(url);beginLoading();
         if(!online()){showError("You’re offline","Connect to Wi-Fi or mobile data to browse CineJoy. Your downloaded files are still available.");return;}
-        if(!liveMode&&NavigationPolicy.page(NavigationPolicy.path(url))) {
+        if(NavigationPolicy.page(NavigationPolicy.path(url))) {
             // No request to the remote HTML endpoint is needed to start the app.
             web.loadDataWithBaseURL(url,bundle.html(),"text/html","UTF-8",url);
         } else web.loadUrl(url);
@@ -347,7 +346,7 @@ public class MainActivity extends Activity {
     private void showError(String title,String detail){
         if(destroyed)return;
         logs.record("ERROR","page",title+" · "+detail);
-        if(!liveMode&&bundle.rollbackTrial()&&online()){open(currentUrl);return;}
+        if(bundle.rollbackTrial()&&online()){open(currentUrl);return;}
         startup.fail();readinessInFlight=false;pageReady=false;updateAppTools();loading.dispose();loading.setVisibility(View.GONE);navigationProgress.setVisibility(View.GONE);removeError();
         View screen=GlassUi.offline(this,title,detail,online(),()->open(currentUrl),downloads::show,()->{
             try{startActivity(new Intent(Build.VERSION.SDK_INT>=29?Settings.Panel.ACTION_INTERNET_CONNECTIVITY:Settings.ACTION_WIRELESS_SETTINGS));}catch(ActivityNotFoundException ignored){}
@@ -367,7 +366,7 @@ public class MainActivity extends Activity {
             return;
         }
         long now = System.currentTimeMillis();
-        if (!updatePromptShown && !liveMode && bundle.manualCheckDue(now)) {
+        if (!updatePromptShown && bundle.manualCheckDue(now)) {
             updatePromptShown = true;
             bundle.recordManualReminder(now);
             Dialog reminder = GlassUi.message(this, "Check website assets", "Website assets",
@@ -391,7 +390,6 @@ public class MainActivity extends Activity {
     }
     private void sharePage(){startActivity(Intent.createChooser(new Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT,currentUrl),"Share page"));}
     private void removeError(){View old=siteContent.findViewWithTag("connection-error");if(old!=null)siteContent.removeView(old);}
-    private void setLive(boolean enabled){liveMode=enabled;getPreferences(MODE_PRIVATE).edit().putBoolean("live",enabled).apply();web.stopLoading();web.clearCache(true);}
     private void showSheet(Dialog sheet){
         if(appSheet!=null&&appSheet.isShowing())appSheet.dismiss();appSheet=sheet;sheet.show();
     }
@@ -418,7 +416,7 @@ public class MainActivity extends Activity {
             return;
         }
         if (announcement != null) announcement.dismissForPlayback();
-        toolsPage = new AppToolsPage(this, () -> new AppToolsPage.State(liveMode,
+        toolsPage = new AppToolsPage(this, () -> new AppToolsPage.State(
                 getPreferences(MODE_PRIVATE).getBoolean("playerCookies", true),
                 logs.enabled(), appNetwork.status()), this::toolsCommand, this::closeToolsPage);
         toolsPage.setBackground(GlassBackdrop.pageTint(GlassBackdrop.blurView(siteContent, true)));
@@ -470,26 +468,30 @@ public class MainActivity extends Activity {
         downloadIntentUntil=0;downloadPage=null;downloadMovie=null;
         return movie;
     }
-    private void toolsCommand(int i){
+    private void toolsCommand(AppToolsPage.Action action) {
         if (closingToolsPage) return;
-        switch(i){
-            case 1:networkSettings();break;
-            case 2:open(currentUrl);break;
-            case 3:open(HOME);break;
-            case 4:setLive(!liveMode);open(currentUrl);break;
-            case 5:diagnostics();break;
-            case 6:about();break;
-            case 7:boolean enabled=!getPreferences(MODE_PRIVATE).getBoolean("playerCookies",true);getPreferences(MODE_PRIVATE).edit().putBoolean("playerCookies",enabled).apply();CookieManager.getInstance().setAcceptThirdPartyCookies(web,enabled);Toast.makeText(this,"Player cookies "+(enabled?"enabled":"disabled")+". Reload to apply.",Toast.LENGTH_SHORT).show();break;
-            case 8:sharePage();break;
-            case 9:external(currentUrl);break;
-            case 10:finish();break;
-            case 12:diagnosticUi.debug();break;
-            case 13:diagnosticUi.assets();break;
-            case 14:announcement.openNotes();break;
-            case 15:browserLinks.show();break;
-            case 16:appUpdates.openSettings(true);break;
+        switch (action) {
+            case DNS: networkSettings(); break;
+            case RELOAD: open(currentUrl); break;
+            case HOME: open(HOME); break;
+            case CONNECTION_DETAILS: diagnostics(); break;
+            case CREDITS: about(); break;
+            case PLAYER_COOKIES:
+                boolean enabled = !getPreferences(MODE_PRIVATE).getBoolean("playerCookies", true);
+                getPreferences(MODE_PRIVATE).edit().putBoolean("playerCookies", enabled).apply();
+                CookieManager.getInstance().setAcceptThirdPartyCookies(web, enabled);
+                Toast.makeText(this, "Player cookies " + (enabled ? "enabled" : "disabled")
+                        + ". Reload to apply.", Toast.LENGTH_SHORT).show();
+                break;
+            case SHARE: sharePage(); break;
+            case CLOSE: finish(); break;
+            case DEBUG_LOGS: diagnosticUi.debug(); break;
+            case WEBSITE_ASSETS: diagnosticUi.assets(); break;
+            case RELEASE_NOTES: announcement.openNotes(); break;
+            case OPENING_LINKS: browserLinks.show(); break;
+            case APP_UPDATES: appUpdates.openSettings(true); break;
         }
-        if(toolsPage!=null)toolsPage.refresh();
+        if (toolsPage != null) toolsPage.refresh();
     }
     private void networkSettings(){
         showSheet(NetworkUi.create(this,appNetwork,()->{
@@ -500,7 +502,7 @@ public class MainActivity extends Activity {
     }
     private void diagnostics(){
         PackageInfo provider=WebView.getCurrentWebViewPackage();
-        String info="CineJoy Hybrid "+BuildConfig.VERSION_NAME+" ("+BuildConfig.VERSION_CODE+")\nMode: "+(liveMode?"Live website":"Bundled interface")+"\nBundled assets: "+bundle.count()+"\nServed locally: "+bundle.served.get()+"\nAndroid: "+Build.VERSION.RELEASE+"\nWebView: "+(provider==null?"unavailable":provider.versionName)+"\nHost: "+safeHost(currentUrl)+"\nLast network issue: "+lastError+"\nLast script issue: "+lastJsError+"\nDNS: "+appNetwork.status()+"\nDownloads: "+downloads.lastIssue+"\nDebug recording: "+logs.enabled()+"\nAssets: "+bundle.status();
+        String info="CineJoy Hybrid "+BuildConfig.VERSION_NAME+" ("+BuildConfig.VERSION_CODE+")\nWebsite assets: "+bundle.source()+"\nBundled assets: "+bundle.count()+"\nServed locally: "+bundle.served.get()+"\nAndroid: "+Build.VERSION.RELEASE+"\nWebView: "+(provider==null?"unavailable":provider.versionName)+"\nHost: "+safeHost(currentUrl)+"\nLast network issue: "+lastError+"\nLast script issue: "+lastJsError+"\nDNS: "+appNetwork.status()+"\nDownloads: "+downloads.lastIssue+"\nDebug recording: "+logs.enabled()+"\nAssets: "+bundle.status();
         showSheet(GlassUi.message(this,"Connection details","App & player status",info,"Copy details",()->{((android.content.ClipboardManager)getSystemService(CLIPBOARD_SERVICE)).setPrimaryClip(ClipData.newPlainText("CineJoy diagnostics",info));Toast.makeText(this,"Details copied",Toast.LENGTH_SHORT).show();}));
     }
     private boolean handleLinkIntent(Intent intent){
@@ -557,7 +559,7 @@ public class MainActivity extends Activity {
     @Override public boolean onCreateOptionsMenu(Menu menu){menu.add("App tools").setShowAsAction(MenuItem.SHOW_AS_ACTION_NEVER);return true;}
     @Override public boolean onOptionsItemSelected(MenuItem item){toolsMenu();return true;}
     @Override public boolean onKeyLongPress(int key,KeyEvent event){if(key==KeyEvent.KEYCODE_BACK){toolsMenu();return true;}return super.onKeyLongPress(key,event);}
-    @Override protected void onSaveInstanceState(Bundle state){super.onSaveInstanceState(state);state.putString("url",currentUrl);state.putBoolean("live",liveMode);state.putBoolean("release-shown",announcement!=null&&announcement.shown());state.putBoolean("update-prompt-shown",updatePromptShown);if(web!=null&&!processingAuthReturn)web.saveState(state);}
+    @Override protected void onSaveInstanceState(Bundle state){super.onSaveInstanceState(state);state.putString("url",currentUrl);state.putBoolean("release-shown",announcement!=null&&announcement.shown());state.putBoolean("update-prompt-shown",updatePromptShown);if(web!=null&&!processingAuthReturn)web.saveState(state);}
     @Override protected void onStart(){super.onStart();if(web!=null)web.onResume();}
     @Override protected void onResume(){super.onResume();resumed=true;if(browserLinks!=null)browserLinks.resumed();if(web!=null)web.onResume();if(announcement!=null)announcement.foreground(true);
         DownloadService.refresh(this);

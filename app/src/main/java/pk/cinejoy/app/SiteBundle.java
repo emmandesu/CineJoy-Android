@@ -131,7 +131,7 @@ final class SiteBundle {
                 progress.select("/",0,0);byte[] original=fetch("/",2*1024*1024,false);String html=AssetRules.prepareHtml(new String(original,StandardCharsets.UTF_8));
                 progress.select("/service-worker.js",0,0);String sw=new String(fetch("/service-worker.js",2*1024*1024,false),StandardCharsets.UTF_8);
                 TreeSet<String> queue=new TreeSet<>(AssetRules.references(sw,"/service-worker.js",false));queue.addAll(AssetRules.references(html,"/index.html",false));
-                if(queue.stream().filter(p->p.startsWith("/_app/")).count()<3)throw new IOException("Website asset manifest changed; use live mode");
+                if(queue.stream().filter(p->p.startsWith("/_app/")).count()<3)throw new IOException("Website asset manifest changed");
                 progress.event("INFO","Discovered "+queue.size()+" static assets. Unchanged immutable files can be reused.");
                 storage.mkdirs();String id="bundle-"+System.currentTimeMillis();stage=directory(id);if(!stage.mkdir())throw new IOException("Cannot create update directory");
                 Properties hashes=new Properties();byte[] htmlBytes=html.getBytes(StandardCharsets.UTF_8);store(stage,"/index.html",htmlBytes);hashes.setProperty("/index.html",AssetRules.hash(htmlBytes));long total=htmlBytes.length;Set<String> donePaths=new HashSet<>();

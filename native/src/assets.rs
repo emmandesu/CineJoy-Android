@@ -99,7 +99,7 @@ pub fn prepare_html(input: &str) -> Result<String, String> {
         html = format!("{}{}", &input[..start], &input[end..]);
     }
     if WORKER.is_match(&html) {
-        return Err("Website worker bootstrap changed; use live mode".into());
+        return Err("Website worker bootstrap changed".into());
     }
     if references(&html, "/index.html", false)
         .iter()

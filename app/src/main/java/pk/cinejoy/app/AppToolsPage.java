@@ -1,107 +1,363 @@
 package pk.cinejoy.app;
 
+import android.animation.ValueAnimator;
 import android.content.Context;
 import android.content.res.ColorStateList;
 import android.graphics.Color;
+import android.graphics.Rect;
+import android.graphics.drawable.GradientDrawable;
 import android.graphics.drawable.RippleDrawable;
-import android.view.*;
-import android.widget.*;
+import android.os.Build;
+import android.view.Gravity;
+import android.view.MotionEvent;
+import android.view.View;
+import android.view.ViewConfiguration;
+import android.view.animation.DecelerateInterpolator;
+import android.widget.FrameLayout;
+import android.widget.HorizontalScrollView;
+import android.widget.ImageView;
+import android.widget.LinearLayout;
+import android.widget.ScrollView;
+import android.widget.Switch;
+import android.widget.TextView;
+
 import java.util.Objects;
-import java.util.function.IntConsumer;
+import java.util.function.Consumer;
 import java.util.function.Supplier;
 
-/** Settings-style native page; opening it never replaces or reloads the live WebView. */
+/** Native tools over the current page. */
 final class AppToolsPage extends LinearLayout {
-    static final class State {
-        final boolean live,cookies,debug;final String dns;
-        State(boolean live,boolean cookies,boolean debug,String dns){this.live=live;this.cookies=cookies;this.debug=debug;this.dns=dns;}
+    enum Action {
+        DNS, RELOAD, HOME, CONNECTION_DETAILS, CREDITS, PLAYER_COOKIES, SHARE, CLOSE,
+        DEBUG_LOGS, WEBSITE_ASSETS, RELEASE_NOTES, OPENING_LINKS, APP_UPDATES
     }
-    private final IntConsumer command;
+
+    static final class State {
+        final boolean cookies;
+        final boolean debug;
+        final String dns;
+
+        State(boolean cookies, boolean debug, String dns) {
+            this.cookies = cookies;
+            this.debug = debug;
+            this.dns = dns;
+        }
+    }
+
+    private static final String[] TABS = {"General", "Connection", "About"};
+
+    private final Consumer<Action> command;
     private final Supplier<State> state;
-    private final LinearLayout content,tabs;
+    private final LinearLayout content;
+    private final LinearLayout tabs;
     private final ScrollView scroll;
     private int selected = -1;
     private State rendered;
-    private static final String[] TITLES={"General","Connection","Diagnostics","About"};
-    private static final String[] ICONS={"sliders","wifi","activity","info"};
-    AppToolsPage(Context c,Supplier<State> state,IntConsumer command,Runnable close){
-        super(c);this.state=state;this.command=command;setOrientation(VERTICAL);setBackground(GlassBackdrop.pageTint(false));setClickable(true);setFocusable(true);
-        if(android.os.Build.VERSION.SDK_INT>=28)setAccessibilityPaneTitle("App tools");
-        LinearLayout header=GlassUi.row(c);header.setPadding(dp(10),dp(6),dp(15),dp(4));
-        FrameLayout back=new FrameLayout(c);back.setContentDescription("Back to CineJoy");back.setFocusable(true);back.setBackground(ripple());back.setOnClickListener(v->close.run());View arrow=GlassUi.icon(c,"chevron",GlassUi.WHITE);arrow.setRotation(180);back.addView(arrow,new FrameLayout.LayoutParams(dp(24),dp(24),Gravity.CENTER));header.addView(back,new LayoutParams(dp(48),dp(48)));
-        TextView title=label("App tools",22,0xFFF3F3F3,true);LayoutParams titleSize=new LayoutParams(0,-2,1);titleSize.leftMargin=dp(8);header.addView(title,titleSize);
-        ImageView logo=new ImageView(c);logo.setImageResource(R.drawable.site_icon);logo.setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_NO);header.addView(logo,new LayoutParams(dp(26),dp(26)));addView(header,new LayoutParams(-1,-2));
-        HorizontalScrollView nav=new HorizontalScrollView(c);nav.setHorizontalScrollBarEnabled(false);nav.setOverScrollMode(OVER_SCROLL_NEVER);tabs=GlassUi.row(c);tabs.setPadding(dp(13),0,dp(13),0);nav.addView(tabs,new HorizontalScrollView.LayoutParams(-2,-1));addView(nav,new LayoutParams(-1,-2));
-        for(int i=0;i<TITLES.length;i++){
-            final int index=i;LinearLayout tab=GlassUi.column(c);tab.setPadding(dp(9),dp(9),dp(9),0);tab.setMinimumHeight(dp(48));tab.setFocusable(true);tab.setContentDescription(TITLES[i]);tab.setOnClickListener(v->{select(index);nav.smoothScrollTo(Math.max(0,tab.getLeft()-dp(20)),0);});
-            LinearLayout words=GlassUi.row(c);words.setGravity(Gravity.CENTER);words.addView(GlassUi.icon(c,ICONS[i],0xFFDDDDDD),new LayoutParams(dp(16),dp(16)));TextView text=label(TITLES[i],13,0xFFDDDDDD,true);LayoutParams tp=new LayoutParams(-2,-2);tp.leftMargin=dp(7);words.addView(text,tp);tab.addView(words,new LayoutParams(-2,-2));GlassUi.gap(tab,9);View underline=new View(c);underline.setBackgroundColor(Color.WHITE);tab.addView(underline,new LayoutParams(-1,dp(2)));tabs.addView(tab,new LayoutParams(-2,-2));
+
+    AppToolsPage(Context context, Supplier<State> state, Consumer<Action> command, Runnable close) {
+        super(context);
+        this.state = state;
+        this.command = command;
+        setOrientation(VERTICAL);
+        setBackground(GlassBackdrop.pageTint(false));
+        setClickable(true);
+        if (Build.VERSION.SDK_INT >= 28) setAccessibilityPaneTitle("App tools");
+
+        LinearLayout header = GlassUi.row(context);
+        header.setPaddingRelative(dp(16), dp(8), dp(16), dp(8));
+        header.addView(GlassUi.iconButton(context, "back", "Back to CineJoy", close),
+                new LayoutParams(dp(48), dp(48)));
+        TextView title = label("App tools", 24, GlassUi.WHITE, true);
+        if (Build.VERSION.SDK_INT >= 28) title.setAccessibilityHeading(true);
+        LayoutParams titleSize = new LayoutParams(0, -2, 1);
+        titleSize.setMarginStart(dp(14));
+        header.addView(title, titleSize);
+        ImageView logo = new ImageView(context);
+        logo.setImageResource(R.drawable.site_icon);
+        logo.setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_NO);
+        header.addView(logo, new LayoutParams(dp(32), dp(32)));
+        addView(header, new LayoutParams(-1, -2));
+
+        HorizontalScrollView nav = new HorizontalScrollView(context);
+        nav.setFillViewport(true);
+        nav.setHorizontalScrollBarEnabled(false);
+        nav.setOverScrollMode(OVER_SCROLL_NEVER);
+        tabs = GlassUi.row(context);
+        tabs.setPadding(dp(4), dp(4), dp(4), dp(4));
+        nav.addView(tabs, new HorizontalScrollView.LayoutParams(-2, -2));
+        nav.setBackground(GlassBackdrop.card(context, 18));
+        LayoutParams navSize = new LayoutParams(-1, -2);
+        navSize.setMarginStart(dp(16));
+        navSize.setMarginEnd(dp(16));
+        navSize.topMargin = dp(4);
+        navSize.bottomMargin = dp(6);
+        addView(nav, navSize);
+
+        for (int i = 0; i < TABS.length; i++) {
+            final int index = i;
+            TextView tab = label(TABS[i], 14, GlassUi.MUTED, true);
+            tab.setGravity(Gravity.CENTER);
+            tab.setPaddingRelative(dp(12), dp(8), dp(12), dp(8));
+            tab.setMinimumHeight(dp(48));
+            tab.setContentDescription(TABS[i]);
+            tab.setFocusable(true);
+            tab.setOnClickListener(view -> select(index));
+            tabs.addView(tab, new LayoutParams(-2, -1, 1));
         }
-        scroll=new ScrollView(c);scroll.setFillViewport(false);scroll.setVerticalScrollBarEnabled(false);scroll.setClipToPadding(false);scroll.setPadding(dp(14),dp(12),dp(14),dp(16));addView(scroll,new LayoutParams(-1,0,1));
-        content=GlassUi.column(c);scroll.addView(content,new ScrollView.LayoutParams(-1,-2));select(0);
-    }
-    private int dp(float n){return GlassUi.dp(getContext(),n);}
-    private TextView label(String value,int size,int color,boolean bold){return GlassUi.label(getContext(),value,size,color,bold);}
-    private android.graphics.drawable.Drawable ripple(){return new RippleDrawable(ColorStateList.valueOf(0x18FFFFFF),null,null);}
-    void select(int index) {
-        if (selected == index) return;
-        selected = index;
-        for (int i = 0; i < tabs.getChildCount(); i++) {
-            LinearLayout tab = (LinearLayout) tabs.getChildAt(i);
-            boolean current = i == selected;
-            tab.setSelected(current);
-            tab.getChildAt(0).setAlpha(current ? 1f : .55f);
-            tab.getChildAt(tab.getChildCount() - 1).setVisibility(current ? VISIBLE : INVISIBLE);
-        }
-        render(state.get());
-        scroll.scrollTo(0, 0);
+
+        SwipeArea swipeArea = new SwipeArea(context);
+        scroll = new ScrollView(context);
+        scroll.setClipToPadding(false);
+        scroll.setPadding(dp(16), dp(8), dp(16), dp(20));
+        swipeArea.addView(scroll, new FrameLayout.LayoutParams(-1, -1));
+        addView(swipeArea, new LayoutParams(-1, 0, 1));
+        content = GlassUi.column(context);
+        scroll.addView(content, new ScrollView.LayoutParams(-1, -2));
+        select(0);
     }
 
-    int selectedTab(){return selected;}
+    private int dp(float value) {
+        return GlassUi.dp(getContext(), value);
+    }
+
+    private TextView label(String value, int size, int color, boolean bold) {
+        return GlassUi.label(getContext(), value, size, color, bold);
+    }
+
+    void select(int index) {
+        if (selected == index || index < 0 || index >= TABS.length) return;
+        int previous = selected;
+        selected = index;
+        for (int i = 0; i < TABS.length; i++) {
+            TextView tab = (TextView) tabs.getChildAt(i);
+            boolean active = i == selected;
+            tab.setSelected(active);
+            tab.setTextColor(active ? GlassUi.PAGE : GlassUi.MUTED);
+            tab.setBackground(ripple(active ? GlassUi.WHITE : Color.TRANSPARENT, 14));
+            if (active && tab.isLaidOut()) {
+                tab.requestRectangleOnScreen(new Rect(0, 0, tab.getWidth(), tab.getHeight()));
+            }
+        }
+        content.animate().cancel();
+        render(state.get());
+        scroll.scrollTo(0, 0);
+        if (previous >= 0 && isAttachedToWindow() && ValueAnimator.areAnimatorsEnabled()) {
+            int direction = selected > previous ? 1 : -1;
+            if (getLayoutDirection() == LAYOUT_DIRECTION_RTL) direction = -direction;
+            content.setTranslationX(direction * dp(16));
+            content.setAlpha(.6f);
+            content.animate().translationX(0).alpha(1).setDuration(160)
+                    .setInterpolator(new DecelerateInterpolator()).start();
+        } else {
+            content.setTranslationX(0);
+            content.setAlpha(1);
+        }
+    }
+
+    int selectedTab() {
+        return selected;
+    }
 
     void refresh() {
         State current = state.get();
-        if (rendered != null && rendered.live == current.live && rendered.cookies == current.cookies
-                && rendered.debug == current.debug && Objects.equals(rendered.dns, current.dns)) return;
+        if (rendered.cookies == current.cookies && rendered.debug == current.debug
+                && Objects.equals(rendered.dns, current.dns)) return;
         render(current);
     }
 
-    private void render(State s) {
-        rendered = s;
+    private void render(State current) {
+        rendered = current;
         content.removeAllViews();
-        switch(selected){
-            case 0:{
-                LinearLayout card=card("General","Everyday tools for your CineJoy app.");
-                row(card,"share","Share page","Send a link to the page you’re viewing",8);
-                row(card,"reload","Reload page","Refresh the current website page",2);
-                row(card,"home","Home","Return to CineJoy’s home page",3);
-                row(card,"external","Open in browser","Open the current page in your browser",9);
-                row(card,"reload","App updates","Check GitHub for a new CineJoy APK",16);
-                LinearLayout ui=card("Interface","Choose how the website is loaded.");row(ui,"layers",s.live?"Live website":"Bundled interface",s.live?"Tap to use the app’s stored website assets":"Tap to load the website directly",4);break;
-            }
-            case 1:{
-                LinearLayout card=card("Connection","Manage how the app connects and opens links.");row(card,"wifi","DNS & connection",s.dns,1);row(card,"external","Opening links","Browser sign-in and supported addresses",15);row(card,"activity","Connection details","View the current network and WebView status",5);
-                LinearLayout playback=card("Player cookies","Some external players need cookies to work.");
-                LinearLayout row=GlassUi.row(getContext());row.setPadding(0,dp(4),0,0);row.addView(label("Allow player cookies",14,0xFFEEEEEE,true),new LayoutParams(0,-2,1));Switch toggle=new Switch(getContext());GlassUi.styleToggle(toggle);toggle.setContentDescription("Allow player cookies");toggle.setChecked(s.cookies);toggle.setThumbTintList(ColorStateList.valueOf(Color.WHITE));toggle.setTrackTintList(new ColorStateList(new int[][]{new int[]{android.R.attr.state_checked},new int[]{}},new int[]{0xFF3F8A1D,0xFF454545}));toggle.setMinimumWidth(dp(48));toggle.setMinimumHeight(dp(48));toggle.setOnCheckedChangeListener((v,on)->command.accept(7));row.addView(toggle,new LayoutParams(-2,-2));playback.addView(row);break;
-            }
-            case 2:{
-                LinearLayout logs=card("Diagnostics","Investigate errors and keep the interface up to date.");row(logs,"activity","Debug logs",s.debug?"Recording on · view, clear or export logs":"Recording off · enable, view or export logs",12);row(logs,"layers","Website assets","Check, apply or restore website updates",13);row(logs,"activity","Connection details","Inspect recent network and script issues",5);break;
-            }
-            default:{
-                LinearLayout card=card("About","CineJoy app · Version "+BuildConfig.VERSION_NAME);
-                TextView author=label(GlassUi.ATTRIBUTION,14,0xFFEEEEEE,true);author.setLineSpacing(dp(6),1);author.setPadding(0,dp(10),0,dp(9));card.addView(author);
-                row(card,"check","What’s new","Features and fixes in this release",14);row(card,"info","Credits & disclaimer","App authorship, third-party content and licenses",6);row(card,"power","Close app","Close this CineJoy app",10);break;
-            }
+        switch (selected) {
+            case 0:
+                showGeneral();
+                break;
+            case 1:
+                showConnection(current);
+                break;
+            case 2:
+                showAbout();
+                break;
         }
-        TextView footer=label("App created by EMFLO · Not affiliated with CineJoy",11,0xFF858585,false);footer.setGravity(Gravity.CENTER);footer.setPadding(dp(10),dp(8),dp(10),dp(8));content.addView(footer);
     }
-    private LinearLayout card(String title,String detail){
-        LinearLayout c=GlassUi.column(getContext());c.setPadding(dp(14),dp(13),dp(14),dp(5));c.setBackground(GlassBackdrop.card(getContext(), 14));
-        c.addView(label(title,16,0xFFF0F0F0,true));GlassUi.gap(c,4);TextView sub=label(detail,12,0xFFA7A7A7,false);sub.setLineSpacing(dp(2),1);c.addView(sub);GlassUi.gap(c,5);LayoutParams p=new LayoutParams(-1,-2);p.bottomMargin=dp(10);content.addView(c,p);return c;
+
+    private void showGeneral() {
+        LinearLayout page = section("Current page");
+        addAction(page, "home", "Home", null, Action.HOME);
+        addAction(page, "reload", "Reload page", null, Action.RELOAD);
+        addAction(page, "share", "Share page", null, Action.SHARE);
+        addAction(section(null), "package-update", "App updates", "Check for a new CineJoy APK",
+                Action.APP_UPDATES, true);
     }
-    private void row(LinearLayout card,String glyph,String title,String detail,int id){
-        if(card.getChildCount()>4){View line=new View(getContext());line.setBackgroundColor(0xFF222222);card.addView(line,new LayoutParams(-1,dp(1)));}
-        LinearLayout row=GlassUi.row(getContext());row.setPadding(0,dp(8),0,dp(8));row.setMinimumHeight(dp(56));row.setFocusable(true);row.setBackground(ripple());row.setContentDescription(title+". "+detail);row.setOnClickListener(v->command.accept(id));
-        row.addView(GlassUi.icon(getContext(),glyph,GlassUi.MUTED),new LayoutParams(dp(18),dp(18)));
-        LinearLayout words=GlassUi.column(getContext());words.addView(label(title,14,0xFFEBEBEB,true));GlassUi.gap(words,3);TextView sub=label(detail,12,0xFF999999,false);sub.setLineSpacing(dp(2),1);words.addView(sub);LayoutParams p=new LayoutParams(0,-2,1);p.leftMargin=dp(11);row.addView(words,p);card.addView(row,new LayoutParams(-1,-2));
+
+    private void showConnection(State current) {
+        LinearLayout network = section("Network & links");
+        addAction(network, "wifi", "DNS & connection", current.dns, Action.DNS);
+        addAction(network, "link", "Opening links", "Browser sign-in and supported links", Action.OPENING_LINKS);
+        LinearLayout cookieRow = row(network, "cookie", "Allow player cookies",
+                "Required by some external players", false);
+        Switch toggle = new Switch(getContext());
+        GlassUi.styleToggle(toggle);
+        toggle.setContentDescription("Allow player cookies");
+        toggle.setMinimumWidth(dp(48));
+        toggle.setChecked(current.cookies);
+        toggle.setOnCheckedChangeListener((view, enabled) -> command.accept(Action.PLAYER_COOKIES));
+        cookieRow.addView(toggle, new LayoutParams(-2, -2));
+        cookieRow.setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_NO);
+        cookieRow.setOnClickListener(view -> toggle.toggle());
+
+        LinearLayout diagnostics = section("Diagnostics");
+        addAction(diagnostics, "activity", "Connection details", "Network, WebView and script status",
+                Action.CONNECTION_DETAILS);
+        addAction(diagnostics, "document", "Debug logs", current.debug ? "Recording on" : "Recording off",
+                Action.DEBUG_LOGS);
+        addAction(diagnostics, "layers", "Website assets", "Check, apply or restore updates",
+                Action.WEBSITE_ASSETS);
+    }
+
+    private void showAbout() {
+        LinearLayout identity = section("CineJoy " + BuildConfig.VERSION_NAME);
+        TextView credit = label(GlassUi.ATTRIBUTION, 13, GlassUi.MUTED, false);
+        credit.setPaddingRelative(dp(12), 0, dp(12), dp(10));
+        credit.setLineSpacing(dp(3), 1);
+        identity.addView(credit, new LayoutParams(-1, -2));
+        LinearLayout actions = section(null);
+        addAction(actions, "sparkle", "What’s new", null, Action.RELEASE_NOTES);
+        addAction(actions, "shield", "Credits & disclaimer", "Licenses and third-party notices", Action.CREDITS);
+        addAction(actions, "power", "Close app", null, Action.CLOSE);
+    }
+
+    private LinearLayout section(String title) {
+        LinearLayout card = GlassUi.column(getContext());
+        card.setPadding(dp(4), dp(4), dp(4), dp(4));
+        card.setBackground(GlassBackdrop.card(getContext(), 20));
+        LayoutParams spacing = new LayoutParams(-1, -2);
+        spacing.bottomMargin = dp(12);
+        content.addView(card, spacing);
+        if (title != null) {
+            TextView heading = label(title, 13, GlassUi.WHITE, true);
+            if (Build.VERSION.SDK_INT >= 28) heading.setAccessibilityHeading(true);
+            heading.setPaddingRelative(dp(12), dp(12), dp(12), dp(6));
+            card.addView(heading, new LayoutParams(-1, -2));
+        }
+        return card;
+    }
+
+    private void addAction(LinearLayout card, String glyph, String title, String detail, Action action) {
+        addAction(card, glyph, title, detail, action, false);
+    }
+
+    private void addAction(LinearLayout card, String glyph, String title, String detail,
+                           Action action, boolean accent) {
+        LinearLayout item = row(card, glyph, title, detail, accent);
+        item.addView(GlassUi.icon(getContext(), "chevron", GlassUi.MUTED),
+                new LayoutParams(dp(16), dp(16)));
+        item.setContentDescription(detail == null ? title : title + ", " + detail);
+        item.setFocusable(true);
+        item.setOnClickListener(view -> command.accept(action));
+    }
+
+    private LinearLayout row(LinearLayout card, String glyph, String title, String detail,
+                             boolean accent) {
+        Context context = getContext();
+        LinearLayout item = GlassUi.row(context);
+        item.setMinimumHeight(dp(56));
+        item.setPaddingRelative(dp(10), dp(8), dp(10), dp(8));
+        item.setBackground(ripple(Color.TRANSPARENT, 14));
+        FrameLayout badge = new FrameLayout(context);
+        badge.setBackground(rounded(accent ? 0x2095FF50 : 0x15FFFFFF, 11));
+        badge.addView(GlassUi.icon(context, glyph, accent ? GlassUi.GREEN : GlassUi.WHITE),
+                new FrameLayout.LayoutParams(dp(18), dp(18), Gravity.CENTER));
+        item.addView(badge, new LayoutParams(dp(36), dp(36)));
+
+        LinearLayout words = GlassUi.column(context);
+        words.setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS);
+        words.addView(label(title, 15, GlassUi.WHITE, true));
+        if (detail != null) {
+            GlassUi.gap(words, 4);
+            TextView sub = label(detail, 13, GlassUi.MUTED, false);
+            sub.setLineSpacing(dp(2), 1);
+            words.addView(sub);
+        }
+        LayoutParams wordsSize = new LayoutParams(0, -2, 1);
+        wordsSize.setMarginStart(dp(12));
+        wordsSize.setMarginEnd(dp(8));
+        item.addView(words, wordsSize);
+        card.addView(item, new LayoutParams(-1, -2));
+        return item;
+    }
+
+    private GradientDrawable rounded(int color, int radius) {
+        GradientDrawable fill = new GradientDrawable();
+        fill.setColor(color);
+        fill.setCornerRadius(dp(radius));
+        return fill;
+    }
+
+    private RippleDrawable ripple(int color, int radius) {
+        return new RippleDrawable(ColorStateList.valueOf(0x28FFFFFF),
+                rounded(color, radius), rounded(Color.WHITE, radius));
+    }
+
+    private final class SwipeArea extends FrameLayout {
+        private final int slop;
+        private float startX;
+        private float startY;
+        private boolean tracking;
+
+        SwipeArea(Context context) {
+            super(context);
+            slop = ViewConfiguration.get(context).getScaledTouchSlop();
+        }
+
+        @Override public boolean onInterceptTouchEvent(MotionEvent event) {
+            switch (event.getActionMasked()) {
+                case MotionEvent.ACTION_DOWN:
+                    startX = event.getX();
+                    startY = event.getY();
+                    tracking = true;
+                    break;
+                case MotionEvent.ACTION_MOVE:
+                    if (!tracking) break;
+                    float horizontal = Math.abs(event.getX() - startX);
+                    float vertical = Math.abs(event.getY() - startY);
+                    if (vertical > slop && vertical >= horizontal) tracking = false;
+                    return horizontal > slop && horizontal > vertical * 1.4f;
+                case MotionEvent.ACTION_POINTER_DOWN:
+                case MotionEvent.ACTION_CANCEL:
+                case MotionEvent.ACTION_UP:
+                    tracking = false;
+                    break;
+            }
+            return false;
+        }
+
+        @Override public boolean onTouchEvent(MotionEvent event) {
+            switch (event.getActionMasked()) {
+                case MotionEvent.ACTION_UP:
+                    if (tracking) {
+                        float dx = event.getX() - startX;
+                        float dy = event.getY() - startY;
+                        if (Math.abs(dx) >= dp(48) && Math.abs(dx) > Math.abs(dy) * 1.4f) {
+                            int direction = dx < 0 ? 1 : -1;
+                            if (getLayoutDirection() == LAYOUT_DIRECTION_RTL) direction = -direction;
+                            select(selected + direction);
+                        } else if (Math.abs(dx) <= slop && Math.abs(dy) <= slop) {
+                            performClick();
+                        }
+                    }
+                    tracking = false;
+                    break;
+                case MotionEvent.ACTION_POINTER_DOWN:
+                case MotionEvent.ACTION_CANCEL:
+                    tracking = false;
+                    break;
+            }
+            return true;
+        }
+
+        @Override public boolean performClick() {
+            return super.performClick();
+        }
     }
 }

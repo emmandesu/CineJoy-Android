@@ -1,45 +1,264 @@
 package pk.cinejoy.app;
+
 import android.app.Activity;
-import android.graphics.*;
+import android.graphics.Bitmap;
+import android.graphics.Canvas;
 import android.os.Looper;
-import android.view.*;
-import android.widget.*;
-import java.io.*;
-import org.junit.*;
+import android.view.MotionEvent;
+import android.view.View;
+import android.view.ViewGroup;
+import android.widget.Switch;
+import android.widget.TextView;
+
+import java.io.File;
+import java.io.FileOutputStream;
+
+import org.junit.After;
+import org.junit.Before;
+import org.junit.Test;
 import org.junit.runner.RunWith;
-import org.robolectric.*;
-import org.robolectric.annotation.*;
-import static org.junit.Assert.*;
+import org.robolectric.Robolectric;
+import org.robolectric.RobolectricTestRunner;
+import org.robolectric.RuntimeEnvironment;
+import org.robolectric.annotation.Config;
+import org.robolectric.annotation.GraphicsMode;
+import org.robolectric.annotation.LooperMode;
+
+import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertFalse;
+import static org.junit.Assert.assertNotNull;
+import static org.junit.Assert.assertNull;
+import static org.junit.Assert.assertSame;
+import static org.junit.Assert.assertTrue;
 import static org.robolectric.Shadows.shadowOf;
+
 @RunWith(RobolectricTestRunner.class)
-@Config(sdk=28,qualifiers="w393dp-h852dp-xhdpi")
+@Config(sdk = 28, qualifiers = "w393dp-h852dp-xhdpi")
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 @LooperMode(LooperMode.Mode.PAUSED)
 public class AppToolsPageTest {
-    Activity a;AppToolsPage page;int command=-1;boolean closed;
-    @Before public void setup(){a=Robolectric.buildActivity(Activity.class).setup().get();a.setTheme(R.style.Theme_CineJoy);page=new AppToolsPage(a,()->new AppToolsPage.State(false,true,false,"System DNS"),n->command=n,()->closed=true);a.setContentView(page);layout(393,780);}
-    @After public void end(){RuntimeEnvironment.setFontScale(1);a.finish();}
-    private void layout(int width,int height){int w=GlassUi.dp(a,width),h=GlassUi.dp(a,height);page.measure(View.MeasureSpec.makeMeasureSpec(w,View.MeasureSpec.EXACTLY),View.MeasureSpec.makeMeasureSpec(h,View.MeasureSpec.EXACTLY));page.layout(0,0,w,h);shadowOf(Looper.getMainLooper()).idle();}
-    private View text(View v,String s){if(v instanceof TextView&&s.contentEquals(((TextView)v).getText()))return v;if(v instanceof ViewGroup)for(int i=0;i<((ViewGroup)v).getChildCount();i++){View found=text(((ViewGroup)v).getChildAt(i),s);if(found!=null)return found;}return null;}
-    private View description(View v,String s){if(s.contentEquals(v.getContentDescription()==null?"":v.getContentDescription()))return v;if(v instanceof ViewGroup)for(int i=0;i<((ViewGroup)v).getChildCount();i++){View found=description(((ViewGroup)v).getChildAt(i),s);if(found!=null)return found;}return null;}
-    private void clickRow(String name){View v=text(page,name);while(v!=null&&!v.isClickable())v=v.getParent() instanceof View?(View)v.getParent():null;assertNotNull(v);v.performClick();}
-    @Test public void onlyCurrentTabIsSelectedAndClickSwitchesContent(){assertEquals(0,page.selectedTab());for(String name:new String[]{"Connection","Diagnostics","About"})assertFalse(description(page,name).isSelected());description(page,"Diagnostics").performClick();assertEquals(2,page.selectedTab());assertTrue(description(page,"Diagnostics").isSelected());assertFalse(description(page,"General").isSelected());assertNotNull(text(page,"Debug logs"));assertNull(text(page,"Downloads"));}
-    @Test public void expectedCommandsRemainAvailable(){String[][] items={{"Share page","Reload page","Home","Open in browser","Bundled interface"},{"DNS & connection","Opening links","Connection details"},{"Debug logs","Website assets"},{"What’s new","Credits & disclaimer","Close app"}};int[][] commands={{8,2,3,9,4},{1,15,5},{12,13},{14,6,10}};for(int tab=0;tab<items.length;tab++){page.select(tab);for(int n=0;n<items[tab].length;n++){command=-1;clickRow(items[tab][n]);assertEquals(commands[tab][n],command);}}}
-    @Test public void closeReturnsToWebsiteAndNoFloatingMenuPreference(){description(page,"Back to CineJoy").performClick();assertTrue(closed);assertEquals(-1,command);for(int i=0;i<4;i++){page.select(i);assertNull(text(page,"Floating menu"));assertNull(text(page,"PiP"));}}
-    @Test public void cookieSwitchReflectsStateAndSendsOneCommand(){page.select(1);Switch control=(Switch)description(page,"Allow player cookies");assertTrue(control.isChecked());assertEquals(-1,command);control.performClick();assertEquals(7,command);}
-    @Test public void refreshPreservesSelectedTab(){page.select(2);page.refresh();assertEquals(2,page.selectedTab());assertNotNull(text(page,"Debug logs"));}
-    @Test public void unchangedStateKeepsTheFocusedControlsInPlace() {
+    private Activity activity;
+    private AppToolsPage page;
+    private AppToolsPage.Action action;
+    private boolean closed;
+
+    @Before public void setup() {
+        activity = Robolectric.buildActivity(Activity.class).setup().get();
+        activity.setTheme(R.style.Theme_CineJoy);
+        page = new AppToolsPage(activity, () -> new AppToolsPage.State(true, false, "System DNS"),
+                value -> action = value, () -> closed = true);
+        activity.setContentView(page);
+        layout(393, 780);
+    }
+
+    @After public void end() {
+        RuntimeEnvironment.setFontScale(1);
+        activity.finish();
+    }
+
+    @Test public void tappingATabShowsConnectionAndDiagnosticsTogether() {
+        assertEquals(0, page.selectedTab());
+        assertFalse(description(page, "Connection").isSelected());
+        description(page, "Connection").performClick();
+        assertEquals(1, page.selectedTab());
+        assertTrue(description(page, "Connection").isSelected());
+        assertFalse(description(page, "General").isSelected());
+        assertNotNull(text(page, "Debug logs"));
+        assertNotNull(text(page, "DNS & connection"));
+        assertNotNull(text(page, "Diagnostics"));
+        assertNull(description(page, "Diagnostics"));
+        assertEquals(1, textCount(page, "Connection details"));
+    }
+
+    @Test public void eachActionOpensItsExistingTool() {
+        String[][] labels = {
+                {"Home", "Reload page", "Share page", "App updates"},
+                {"DNS & connection", "Opening links", "Connection details", "Debug logs", "Website assets"},
+                {"What’s new", "Credits & disclaimer", "Close app"}
+        };
+        AppToolsPage.Action[][] expected = {
+                {AppToolsPage.Action.HOME, AppToolsPage.Action.RELOAD, AppToolsPage.Action.SHARE,
+                        AppToolsPage.Action.APP_UPDATES},
+                {AppToolsPage.Action.DNS, AppToolsPage.Action.OPENING_LINKS, AppToolsPage.Action.CONNECTION_DETAILS,
+                        AppToolsPage.Action.DEBUG_LOGS, AppToolsPage.Action.WEBSITE_ASSETS},
+                {AppToolsPage.Action.RELEASE_NOTES, AppToolsPage.Action.CREDITS, AppToolsPage.Action.CLOSE}
+        };
+        for (int tab = 0; tab < labels.length; tab++) {
+            page.select(tab);
+            for (int i = 0; i < labels[tab].length; i++) {
+                View item = text(page, labels[tab][i]);
+                while (item != null && !item.isClickable()) {
+                    item = item.getParent() instanceof View ? (View) item.getParent() : null;
+                }
+                assertNotNull(labels[tab][i], item);
+                action = null;
+                item.performClick();
+                assertEquals(expected[tab][i], action);
+            }
+        }
+    }
+
+    @Test public void swipeSwitchesTabsWithoutActivatingARow() {
+        swipe(282, 192, 73, 198);
+        assertEquals(1, page.selectedTab());
+        swipe(280, 194, 74, 196);
+        assertEquals(2, page.selectedTab());
+        swipe(280, 194, 74, 196);
+        assertEquals(2, page.selectedTab());
+        swipe(68, 215, 290, 220);
+        assertEquals(1, page.selectedTab());
+        assertNull(action);
+    }
+
+    @Test public void verticalScrollAndShortHorizontalMovementKeepTheTab() {
+        page.select(1);
+        layout(320, 360);
+        swipe(157, 224, 165, 137);
+        assertEquals(1, page.selectedTab());
+        swipe(180, 188, 155, 190);
+        assertEquals(1, page.selectedTab());
+        assertNull(action);
+    }
+
+    @Test public void swipeRespectsRightToLeftOrdering() {
+        page.setLayoutDirection(View.LAYOUT_DIRECTION_RTL);
+        layout(393, 780);
+        swipe(68, 180, 280, 180);
+        assertEquals(1, page.selectedTab());
+        swipe(280, 180, 68, 180);
+        assertEquals(0, page.selectedTab());
+    }
+
+    @Test public void interfaceAndDirectWebsiteActionsAreGone() {
+        for (int i = 0; i < 3; i++) {
+            page.select(i);
+            for (String label : new String[]{"Interface", "Bundled interface", "Live website", "Open in browser"}) {
+                assertNull(label, text(page, label));
+            }
+        }
+        description(page, "Back to CineJoy").performClick();
+        assertTrue(closed);
+    }
+
+    @Test public void playerCookiesRemainsAWorkingToggle() {
+        page.select(1);
+        Switch toggle = (Switch) description(page, "Allow player cookies");
+        assertTrue(toggle.isChecked());
+        toggle.performClick();
+        assertEquals(AppToolsPage.Action.PLAYER_COOKIES, action);
+    }
+
+    @Test public void unchangedStateKeepsTheControlsInPlace() {
         page.select(1);
         View control = description(page, "Allow player cookies");
         page.refresh();
         page.select(1);
         assertNotNull(control);
+        assertEquals(1, page.selectedTab());
         assertSame(control, description(page, "Allow player cookies"));
     }
-    @Test public void layoutFitsSmallAndLandscapeScreensWithLargeText()throws Exception{
-        for(float font:new float[]{1,1.5f,2}){RuntimeEnvironment.setFontScale(font);page=new AppToolsPage(a,()->new AppToolsPage.State(false,true,false,"AdGuard DNS over HTTPS"),n->{},()->{});a.setContentView(page);for(int[] size:new int[][]{{320,568},{393,780},{780,360}}){for(int tab=0;tab<4;tab++){page.select(tab);layout(size[0],size[1]);checkText(page);}}}
+
+    @Test public void layoutFitsSmallAndLandscapeScreensWithLargeText() {
+        for (float font : new float[]{1, 1.5f, 2}) {
+            RuntimeEnvironment.setFontScale(font);
+            page = new AppToolsPage(activity, () -> new AppToolsPage.State(true, false, "AdGuard DNS over HTTPS"),
+                    value -> {}, () -> {});
+            activity.setContentView(page);
+            for (int[] size : new int[][]{{320, 568}, {393, 780}, {780, 360}}) {
+                for (int tab = 0; tab < 3; tab++) {
+                    page.select(tab);
+                    layout(size[0], size[1]);
+                    checkText(page);
+                }
+            }
+        }
     }
-    private void checkText(View v){if(v instanceof TextView){TextView t=(TextView)v;if(t.getLayout()!=null)for(int i=0;i<t.getLineCount();i++)assertTrue(t.getText()+" glyphs fit",t.getLayout().getLineMax(i)<=t.getWidth()-t.getPaddingLeft()-t.getPaddingRight()+1);}if(v instanceof ViewGroup)for(int i=0;i<((ViewGroup)v).getChildCount();i++)checkText(((ViewGroup)v).getChildAt(i));}
-    @Test public void renderSettingsTabs()throws Exception{for(int tab=0;tab<4;tab++){page.select(tab);layout(393,780);render(page,"app-tools-"+tab+".png");}}
-    private void render(View v,String name)throws Exception{File dir=new File("build/reports/ui-preview");dir.mkdirs();Bitmap bitmap=Bitmap.createBitmap(v.getWidth(),v.getHeight(),Bitmap.Config.ARGB_8888);v.draw(new Canvas(bitmap));try(FileOutputStream out=new FileOutputStream(new File(dir,name))){bitmap.compress(Bitmap.CompressFormat.PNG,100,out);}bitmap.recycle();}
+
+    @Test public void renderSettingsTabs() throws Exception {
+        for (int tab = 0; tab < 3; tab++) {
+            page.select(tab);
+            layout(393, 780);
+            File dir = new File("build/reports/ui-preview");
+            dir.mkdirs();
+            Bitmap bitmap = Bitmap.createBitmap(page.getWidth(), page.getHeight(), Bitmap.Config.ARGB_8888);
+            page.draw(new Canvas(bitmap));
+            try (FileOutputStream out = new FileOutputStream(new File(dir, "app-tools-" + tab + ".png"))) {
+                bitmap.compress(Bitmap.CompressFormat.PNG, 100, out);
+            }
+            bitmap.recycle();
+        }
+    }
+
+    private void layout(int width, int height) {
+        int w = GlassUi.dp(activity, width);
+        int h = GlassUi.dp(activity, height);
+        page.measure(View.MeasureSpec.makeMeasureSpec(w, View.MeasureSpec.EXACTLY),
+                View.MeasureSpec.makeMeasureSpec(h, View.MeasureSpec.EXACTLY));
+        page.layout(0, 0, w, h);
+        shadowOf(Looper.getMainLooper()).idle();
+    }
+
+    private void swipe(float startX, float startY, float endX, float endY) {
+        touch(0, MotionEvent.ACTION_DOWN, startX, startY);
+        touch(80, MotionEvent.ACTION_MOVE, (startX + endX) / 2, (startY + endY) / 2);
+        touch(140, MotionEvent.ACTION_MOVE, endX, endY);
+        touch(180, MotionEvent.ACTION_UP, endX, endY);
+        shadowOf(Looper.getMainLooper()).idle();
+    }
+
+    private void touch(long time, int kind, float x, float y) {
+        MotionEvent event = MotionEvent.obtain(0, time, kind, GlassUi.dp(activity, x),
+                GlassUi.dp(activity, y), 0);
+        page.dispatchTouchEvent(event);
+        event.recycle();
+    }
+
+    private int textCount(View view, String value) {
+        int count = view instanceof TextView && value.contentEquals(((TextView) view).getText()) ? 1 : 0;
+        if (view instanceof ViewGroup) {
+            ViewGroup group = (ViewGroup) view;
+            for (int i = 0; i < group.getChildCount(); i++) count += textCount(group.getChildAt(i), value);
+        }
+        return count;
+    }
+
+    private View text(View view, String value) {
+        if (view instanceof TextView && value.contentEquals(((TextView) view).getText())) return view;
+        if (view instanceof ViewGroup) {
+            ViewGroup group = (ViewGroup) view;
+            for (int i = 0; i < group.getChildCount(); i++) {
+                View match = text(group.getChildAt(i), value);
+                if (match != null) return match;
+            }
+        }
+        return null;
+    }
+
+    private View description(View view, String value) {
+        if (view.getContentDescription() != null && value.contentEquals(view.getContentDescription())) return view;
+        if (view instanceof ViewGroup) {
+            ViewGroup group = (ViewGroup) view;
+            for (int i = 0; i < group.getChildCount(); i++) {
+                View match = description(group.getChildAt(i), value);
+                if (match != null) return match;
+            }
+        }
+        return null;
+    }
+
+    private void checkText(View view) {
+        if (view instanceof TextView) {
+            TextView text = (TextView) view;
+            if (text.getLayout() != null) {
+                for (int i = 0; i < text.getLineCount(); i++) {
+                    assertTrue(text.getText() + " glyphs fit", text.getLayout().getLineMax(i)
+                            <= text.getWidth() - text.getPaddingLeft() - text.getPaddingRight() + 1);
+                }
+            }
+        }
+        if (view instanceof ViewGroup) {
+            ViewGroup group = (ViewGroup) view;
+            for (int i = 0; i < group.getChildCount(); i++) checkText(group.getChildAt(i));
+        }
+    }
 }
