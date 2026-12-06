@@ -17,11 +17,11 @@ android {
     packaging { jniLibs { useLegacyPackaging = false } }
     buildFeatures { buildConfig true }
     defaultConfig {
-        applicationId 'pk.cinejoy.hybrid'
+        applicationId 'pk.cinejoy.emflo'
         minSdk 26
         targetSdk 36
-        versionCode 43
-        versionName '3.1.2'
+        versionCode 1
+        versionName '1.0.0'
     }
     androidResources {
         // AAPT's default ignores directories beginning with "_", including Svelte's _app.
@@ -53,7 +53,6 @@ android {
     buildTypes {
         debug { applicationIdSuffix '.dev'; versionNameSuffix '-debug' }
         release {
-            applicationIdSuffix '.debug'
             if (releaseKeystore) signingConfig signingConfigs.ownerRelease
             debuggable false
             minifyEnabled false

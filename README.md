@@ -6,6 +6,8 @@ An unofficial Android app for CineJoy, made by EMFLO. Requires Android 8.0 or ne
 
 [Download the latest APK](../../releases/latest)
 
+Version 1.0.0 uses `pk.cinejoy.emflo` and installs separately from earlier CineJoy builds. It starts with its own settings and download library.
+
 ## Features
 
 - Landscape fullscreen for supported videos

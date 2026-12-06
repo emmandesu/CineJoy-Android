@@ -1,9 +1,8 @@
 # Android signing
 
 `./gradlew assembleDebug` uses Android's standard debug key and installs as
-`pk.cinejoy.hybrid.dev`. A release build keeps the existing
-`pk.cinejoy.hybrid.debug` package identity. Without a signing configuration,
-`./gradlew assembleRelease` produces an unsigned APK.
+`pk.cinejoy.emflo.dev`. Release builds use `pk.cinejoy.emflo`.
+Without a signing configuration, `./gradlew assembleRelease` produces an unsigned APK.
 
 To sign a release, set these environment variables locally before building:
 
@@ -12,9 +11,9 @@ To sign a release, set these environment variables locally before building:
 - `CINEJOY_KEY_ALIAS` — signing alias.
 - `CINEJOY_KEY_PASSWORD` — private key password.
 
-Android requires the existing release certificate for an in-place update.
-Use the existing preview keystore only for compatibility with that build series.
-Use a separate private signing key and package identity for a production app.
+The 1.0.0 release uses a dedicated production key. Sign future release builds
+with that key so Android can install them as updates. Keep an offline backup of
+the private keystore and its password.
 
 To package ABI-specific APKs from a signed universal release:
 

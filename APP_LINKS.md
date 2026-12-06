@@ -66,20 +66,20 @@ The manifest makes both hosts appear as supported links. The app cannot grant it
 
 On 2026-09-29 UTC, `https://cinejoy.pk/.well-known/assetlinks.json` returned the same HTML homepage as `/` (HTTP 200, `text/html`), rather than a Digital Asset Links JSON document. Therefore automatic domain verification could not be established from that response. Manual selection in Android settings is needed unless the website owner adds the association.
 
-For the **website owner**, `deployment/assetlinks.json` contains the existing APK package name and SHA-256 signing certificate fingerprint. Publish it unmodified at both:
+For the **website owner**, `deployment/assetlinks.json` contains the 1.0.0 APK package name and SHA-256 signing certificate fingerprint. Publish it unmodified at both:
 
 - `https://cinejoy.pk/.well-known/assetlinks.json`
 - `https://www.cinejoy.pk/.well-known/assetlinks.json`
 
 Each endpoint must return its own HTTP 200 JSON response (`application/json`) over valid HTTPS, without authentication or a redirect. This file alone cannot be deployed from the Android app. No website deployment has been performed.
 
-The package stays `pk.cinejoy.hybrid.debug` to upgrade existing installs. This is a non-debuggable release APK signed with the existing project key. Changing package or signing key requires a corresponding association update.
+The 1.0.0 release uses `pk.cinejoy.emflo` and a dedicated signing key. Android installs it separately from the preview builds.
 
 ## Device validation
 
 ```sh
-adb shell pm verify-app-links --re-verify pk.cinejoy.hybrid.debug
-adb shell pm get-app-links --user cur pk.cinejoy.hybrid.debug
+adb shell pm verify-app-links --re-verify pk.cinejoy.emflo
+adb shell pm get-app-links --user cur pk.cinejoy.emflo
 adb shell am start -W -a android.intent.action.VIEW -c android.intent.category.BROWSABLE -d 'https://cinejoy.pk/settings'
 ```
 

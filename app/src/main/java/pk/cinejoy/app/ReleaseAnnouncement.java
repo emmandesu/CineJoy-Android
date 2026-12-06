@@ -14,7 +14,7 @@ import android.widget.*;
 
 /** Local release notes, shown only after the frontend is ready. No network or player changes. */
 final class ReleaseAnnouncement {
-    static final String RELEASE="3.1.2-offline-seeking";
+    static final String RELEASE="1.0.0-emflo";
     static final String HIDDEN="hide-"+RELEASE;
     private final Activity activity;
     private final SharedPreferences prefs;
@@ -64,6 +64,7 @@ final class ReleaseAnnouncement {
         CheckBox hide=new CheckBox(activity);hide.setText("Don’t show this announcement again");hide.setTextSize(13);hide.setTextColor(GlassUi.WHITE);GlassUi.styleChoice(hide);hide.setMinHeight(GlassUi.dp(activity,48));hide.setChecked(prefs.getBoolean(HIDDEN,false));
         hide.setOnCheckedChangeListener((button,checked)->prefs.edit().putBoolean(HIDDEN,checked).apply());c.addView(hide,new LinearLayout.LayoutParams(-1,-2));GlassUi.gap(c,10);
         LinearLayout features=GlassUi.column(activity);features.setPadding(GlassUi.dp(activity,16),GlassUi.dp(activity,16),GlassUi.dp(activity,16),GlassUi.dp(activity,16));features.setBackground(GlassUi.surface(activity,24,false));
+        feature(features,"package-update","New Android package","This release installs separately from earlier CineJoy builds.");
         feature(features,"skip-forward","Offline seeking","Fast-forward and rewind use Media3 with stalled-seek recovery.");
         c.addView(features,new LinearLayout.LayoutParams(-1,-2));GlassUi.gap(c,18);
         c.addView(GlassUi.label(activity,"© EMFLO. All rights reserved for this app’s original code and design. This app does not host media. Third-party content belongs to its respective owners.",11,GlassUi.MUTED,false));GlassUi.gap(c,12);
