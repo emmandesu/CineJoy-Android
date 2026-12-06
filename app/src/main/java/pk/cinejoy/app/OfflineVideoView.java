@@ -1,10 +1,10 @@
 package pk.cinejoy.app;
 
 import android.content.Context;
-import android.widget.VideoView;
+import android.view.SurfaceView;
 
-/** Lays out the display surface while Android keeps the buffer at the video's native size. */
-final class OfflineVideoView extends VideoView {
+/** Sizes the playback surface using CineJoy's video fit settings. */
+final class OfflineVideoView extends SurfaceView {
     enum Fit {
         FIT("Fit"),
         CROP("Crop to fill"),
@@ -24,6 +24,8 @@ final class OfflineVideoView extends VideoView {
     }
 
     private Fit fit = Fit.FIT;
+    private int videoWidth;
+    private int videoHeight;
 
     OfflineVideoView(Context context) { super(context); }
 
@@ -35,8 +37,16 @@ final class OfflineVideoView extends VideoView {
         requestLayout();
     }
 
+    void videoSize(int width, int height, float pixelAspectRatio) {
+        int displayWidth = Math.round(width * pixelAspectRatio);
+        if (videoWidth == displayWidth && videoHeight == height) return;
+        videoWidth = displayWidth;
+        videoHeight = height;
+        requestLayout();
+    }
+
     @Override protected void onMeasure(int widthSpec, int heightSpec) {
-        if (fit == Fit.FIT || MeasureSpec.getMode(widthSpec) != MeasureSpec.EXACTLY
+        if (MeasureSpec.getMode(widthSpec) != MeasureSpec.EXACTLY
                 || MeasureSpec.getMode(heightSpec) != MeasureSpec.EXACTLY) {
             super.onMeasure(widthSpec, heightSpec);
             return;
@@ -44,16 +54,7 @@ final class OfflineVideoView extends VideoView {
 
         int width = MeasureSpec.getSize(widthSpec);
         int height = MeasureSpec.getSize(heightSpec);
-        if (fit == Fit.STRETCH || width == 0 || height == 0) {
-            setMeasuredDimension(width, height);
-            return;
-        }
-
-        // With no constraints, VideoView measures at the decoder's current display dimensions.
-        super.onMeasure(0, 0);
-        int videoWidth = getMeasuredWidth();
-        int videoHeight = getMeasuredHeight();
-        if (videoWidth <= 0 || videoHeight <= 0) {
+        if (fit == Fit.STRETCH || width == 0 || height == 0 || videoWidth <= 0 || videoHeight <= 0) {
             setMeasuredDimension(width, height);
             return;
         }
@@ -61,7 +62,8 @@ final class OfflineVideoView extends VideoView {
         double scaleX = width / (double) videoWidth;
         double scaleY = height / (double) videoHeight;
         // Crop centers an oversized surface behind the parent's clipped viewport.
-        double scale = fit == Fit.CROP ? Math.max(scaleX, scaleY) : Math.min(1, Math.min(scaleX, scaleY));
+        double scale = fit == Fit.CROP ? Math.max(scaleX, scaleY) : Math.min(scaleX, scaleY);
+        if (fit == Fit.ORIGINAL) scale = Math.min(1, scale);
         setMeasuredDimension(scaledSize(videoWidth, scale), scaledSize(videoHeight, scale));
     }
 

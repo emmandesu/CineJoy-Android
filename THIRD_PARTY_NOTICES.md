@@ -41,6 +41,9 @@ Source: https://github.com/jsdom/jsdom
 
 ## Android runtime libraries
 
+AndroidX Media3 1.11.1 provides the local playback engine and subtitle rendering.
+Media3 is licensed under Apache License 2.0. Source and license: https://github.com/androidx/media
+
 AndroidX WebKit 1.14.0 and its transitive AndroidX components use Apache License 2.0.
 Source and notices: https://android.googlesource.com/platform/frameworks/support/
 These provide the origin-bound WebView bridge and document-start script injection.

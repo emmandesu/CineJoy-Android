@@ -3,22 +3,17 @@ package pk.cinejoy.app;
 import android.app.Activity;
 import android.app.Dialog;
 import android.content.ActivityNotFoundException;
-import android.content.BroadcastReceiver;
 import android.content.ClipData;
-import android.content.Context;
 import android.content.ContentResolver;
 import android.content.Intent;
-import android.content.IntentFilter;
 import android.content.pm.ActivityInfo;
 import android.content.res.Configuration;
 import android.graphics.Color;
-import android.media.AudioManager;
 import android.net.Uri;
 import android.os.Bundle;
 import android.os.Build;
 import android.os.Handler;
 import android.os.Looper;
-import android.os.ParcelFileDescriptor;
 import android.provider.Settings;
 import android.text.TextUtils;
 import android.view.Gravity;
@@ -29,20 +24,22 @@ import android.widget.FrameLayout;
 import android.widget.LinearLayout;
 import android.widget.TextView;
 import android.widget.Toast;
+import androidx.annotation.OptIn;
 import androidx.core.graphics.Insets;
 import androidx.core.view.ViewCompat;
 import androidx.core.view.WindowCompat;
 import androidx.core.view.WindowInsetsCompat;
 import androidx.core.view.WindowInsetsControllerCompat;
-import java.io.FileNotFoundException;
-import java.io.IOException;
+import androidx.media3.common.C;
+import androidx.media3.common.Format;
+import androidx.media3.common.MimeTypes;
+import androidx.media3.common.util.UnstableApi;
+import androidx.media3.ui.SubtitleView;
 import java.util.List;
 import java.util.Locale;
-import java.util.concurrent.ExecutorService;
-import java.util.concurrent.Executors;
-import java.util.concurrent.Future;
 
-/** A player for local content selected through the Downloads sheet. */
+/** A player for local content selected through Downloads. */
+@OptIn(markerClass = UnstableApi.class)
 public final class DownloadedPlayerActivity extends Activity {
     private static final String TITLE = "title";
     private static final String MIME = "mime";
@@ -54,26 +51,13 @@ public final class DownloadedPlayerActivity extends Activity {
     private String mime;
     private FrameLayout videoRegion;
     private OfflineVideoView playerView;
-    private TextView timedText;
-    private SubtitlePictureView subtitlePicture;
+    private SubtitleView subtitles;
     private OfflinePlayerControls controls;
-    private PlatformVideo player;
+    private Media3OfflinePlayer player;
     private Dialog playbackError;
     private Dialog playerMenu;
-    private Dialog subtitleMenu;
-    private ExecutorService subtitleWorker;
-    private Future<?> subtitleRead;
-    private MatroskaSubtitles.Catalog subtitleCatalog;
-    private MatroskaSubtitles.Timeline subtitleTimeline;
-    private long subtitleNumber;
-    private int subtitleRequest;
-    private boolean checkingSubtitles = true;
-    private boolean subtitleScanFailed;
-    private boolean loadingSubtitles;
-    private boolean playerVisible;
-    private String renderedSubtitle = "";
-    private String subtitleError;
-    private final Runnable subtitleTick = this::updateSubtitle;
+    private Dialog trackMenu;
+    private int trackMenuType;
     private PlaybackProgress progress;
     private long downloadId;
     private long position;
@@ -88,13 +72,6 @@ public final class DownloadedPlayerActivity extends Activity {
             if (player != null && player.wantsPlay()) handler.postDelayed(this, 5000);
         }
     };
-    private final BroadcastReceiver audioOutput = new BroadcastReceiver() {
-        @Override public void onReceive(Context context, Intent intent) {
-            if (AudioManager.ACTION_AUDIO_BECOMING_NOISY.equals(intent.getAction()) && player != null) player.pause();
-        }
-    };
-    private boolean registeredAudioOutput;
-
     static void open(Activity activity, DownloadLibrary.Entry entry, boolean startOver) {
         Intent intent = new Intent(activity, DownloadedPlayerActivity.class).setData(entry.uri)
                 .putExtra(TITLE, entry.title).putExtra(MIME, entry.mime).putExtra(DOWNLOAD_ID, entry.id)
@@ -144,7 +121,6 @@ public final class DownloadedPlayerActivity extends Activity {
             fullscreen = state.getBoolean("fullscreen");
             normalOrientation = state.getInt("normal-orientation", ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED);
             speed = state.getFloat("speed", 1f);
-            subtitleNumber = state.getLong("embedded-subtitle");
         } else {
             normalOrientation = getRequestedOrientation();
         }
@@ -155,30 +131,23 @@ public final class DownloadedPlayerActivity extends Activity {
         playerView = new OfflineVideoView(this);
         playerView.fit(OfflineVideoView.Fit.fromPreference(getPreferences(MODE_PRIVATE).getString(VIDEO_FIT, null)));
         videoRegion.addView(playerView, new FrameLayout.LayoutParams(-1, -1, Gravity.CENTER));
-        timedText = GlassUi.label(this, "", 17, Color.WHITE, true);
-        timedText.setGravity(Gravity.CENTER);
-        timedText.setShadowLayer(GlassUi.dp(this, 3), 0, 1, Color.BLACK);
-        timedText.setVisibility(View.GONE);
-        FrameLayout.LayoutParams cue = new FrameLayout.LayoutParams(-1, -2, Gravity.BOTTOM);
-        cue.setMargins(GlassUi.dp(this, 24), 0, GlassUi.dp(this, 24), GlassUi.dp(this, 24));
-        videoRegion.addView(timedText, cue);
-        subtitlePicture = new SubtitlePictureView(playerView);
-        videoRegion.addView(subtitlePicture, new FrameLayout.LayoutParams(-1, -1));
+        subtitles = new SubtitleView(this);
+        subtitles.setUserDefaultStyle();
+        subtitles.setUserDefaultTextSize();
+        subtitles.setBottomPaddingFraction(0.02f);
+        videoRegion.addView(subtitles, new FrameLayout.LayoutParams(-1, -1));
         root.addView(videoRegion, new FrameLayout.LayoutParams(-1, -1));
         if (state != null) windowBrightness(state.getFloat("brightness", WindowManager.LayoutParams.BRIGHTNESS_OVERRIDE_NONE));
         controls = new OfflinePlayerControls(this, title, this::goBack,
                 () -> setFullscreen(!fullscreen), this::showSubtitles, this::showVideoFit, this::settings,
                 brightnessPercent(), percent -> windowBrightness(percent / 100f), clearance -> {
-                    if (cue.bottomMargin != clearance) {
-                        cue.bottomMargin = clearance;
-                        timedText.setLayoutParams(cue);
-                    }
+                    int edge = GlassUi.dp(this, 16);
+                    subtitles.setPadding(edge, 0, edge, clearance);
                 });
         root.addView(controls, new FrameLayout.LayoutParams(-1, -1));
         if (state != null && state.getBoolean("controls-locked")) controls.setLocked(true);
-        player = new PlatformVideo(this, playerView, this::playbackChanged, this::playbackError, text -> {
-            if (subtitleNumber == 0) showCaption(text);
-        });
+        player = new Media3OfflinePlayer(playerView, this::playbackChanged, this::playbackError, subtitles::setCues);
+        if (state != null) player.restoreTrackSelection(state.getBundle("track-selection"));
         ViewCompat.setOnApplyWindowInsetsListener(root, (view, windowInsets) -> {
             int insetTypes = WindowInsetsCompat.Type.displayCutout();
             if (!fullscreen) insetTypes |= WindowInsetsCompat.Type.systemBars();
@@ -191,20 +160,13 @@ public final class DownloadedPlayerActivity extends Activity {
         if (Build.VERSION.SDK_INT >= 33) getOnBackInvokedDispatcher().registerOnBackInvokedCallback(0, this::goBack);
         if (fullscreen) setFullscreen(true);
         ViewCompat.requestApplyInsets(root);
-        scanSubtitles();
     }
 
     @Override protected void onStart() {
         super.onStart();
         if (player == null || player.isOpen()) return;
-        IntentFilter filter = new IntentFilter(AudioManager.ACTION_AUDIO_BECOMING_NOISY);
-        if (Build.VERSION.SDK_INT >= 33) registerReceiver(audioOutput, filter, Context.RECEIVER_NOT_EXPORTED);
-        else registerReceiver(audioOutput, filter);
-        registeredAudioOutput = true;
-        playerVisible = true;
         controls.attach(player);
         player.open(file, position, playing, speed);
-        updateSubtitle();
     }
 
     private void playbackChanged() {
@@ -212,7 +174,7 @@ public final class DownloadedPlayerActivity extends Activity {
         speed = player.speed();
         playerView.setKeepScreenOn(player.wantsPlay());
         controls.playbackChanged();
-        updateSubtitle();
+        if (trackMenu != null && trackMenu == playerMenu && trackMenu.isShowing()) fillTracks(trackMenu, trackMenuType);
         rememberPosition();
         handler.removeCallbacks(checkpoint);
         if (player.wantsPlay()) handler.postDelayed(checkpoint, 5000);
@@ -220,9 +182,10 @@ public final class DownloadedPlayerActivity extends Activity {
 
     private void playbackError() {
         if (isFinishing() || (playbackError != null && playbackError.isShowing())) return;
-        playbackError = GlassUi.message(this, "This file couldn’t play", title,
-                "The file may be unavailable or use a codec Android can’t play on this device.",
-                "Play in external player", this::external);
+        playbackError = sheet("Playback stopped");
+        menuMessage(playbackError, "Retry from the current position or open this file in another player.");
+        option(playbackError, "reload", "Retry playback", false, player::retry);
+        option(playbackError, "external", "Play in external player", false, this::external);
         playbackError.show();
     }
 
@@ -333,11 +296,10 @@ public final class DownloadedPlayerActivity extends Activity {
     }
 
     private String audioTrackSummary() {
-        int selected = player.selectedTrack(false);
-        List<PlatformVideo.Track> tracks = player.tracks(false);
+        List<Media3OfflinePlayer.Track> tracks = player.tracks(C.TRACK_TYPE_AUDIO);
         for (int i = 0; i < tracks.size(); i++) {
-            PlatformVideo.Track track = tracks.get(i);
-            if (track.index == selected) return trackName(track.language, i + 1);
+            Media3OfflinePlayer.Track track = tracks.get(i);
+            if (track.selected) return trackName(track.format, i + 1);
         }
         return "Default";
     }
@@ -369,68 +331,40 @@ public final class DownloadedPlayerActivity extends Activity {
         dialog.show();
     }
 
-    private void showAudioTracks() {
-        Dialog dialog = sheet("Audio track");
-        int selected = player.selectedTrack(false);
-        List<PlatformVideo.Track> tracks = player.tracks(false);
-        for (int i = 0; i < tracks.size(); i++) {
-            PlatformVideo.Track track = tracks.get(i);
-            option(dialog, "activity", trackName(track.language, i + 1), selected == track.index,
-                    () -> selectPlatformTrack(false, track.index));
-        }
-        if (tracks.isEmpty()) menuMessage(dialog, "No audio tracks are available.");
+    private void showAudioTracks() { showTracks("Audio track", C.TRACK_TYPE_AUDIO); }
+
+    private void showSubtitles() { showTracks("Subtitles", C.TRACK_TYPE_TEXT); }
+
+    private void showTracks(String heading, int type) {
+        Dialog dialog = sheet(heading);
+        trackMenu = dialog;
+        trackMenuType = type;
+        fillTracks(dialog, type);
         dialog.show();
     }
 
-    private void showSubtitles() {
-        subtitleMenu = sheet("Subtitles");
-        fillSubtitleMenu();
-        subtitleMenu.show();
-    }
-
-    private void fillSubtitleMenu() {
-        Dialog dialog = subtitleMenu;
-        LinearLayout content = GlassUi.content(dialog);
-        content.removeAllViews();
-        int nativeSelection = player.selectedTrack(true);
-        option(dialog, "subtitles", "Off", subtitleNumber == 0 && nativeSelection < 0, () -> {
-            clearEmbeddedSubtitle();
-            if (nativeSelection >= 0) selectPlatformTrack(true, -1);
-        });
-        if (loadingSubtitles) menuMessage(dialog, "Loading subtitle track…");
-        else if (subtitleError != null) menuMessage(dialog, subtitleError);
-
-        boolean embedded = subtitleCatalog != null && !subtitleCatalog.tracks.isEmpty();
-        if (embedded) {
-            List<MatroskaSubtitles.Track> tracks = subtitleCatalog.tracks;
-            for (int i = 0; i < tracks.size(); i++) {
-                MatroskaSubtitles.Track track = tracks.get(i);
-                String name = track.name.isEmpty() ? trackName(track.language, i + 1)
-                        : track.name + languageSuffix(track.language);
-                String label = name + " · " + track.format() + (track.forced ? " · Forced" : "");
-                if (track.supported()) {
-                    option(dialog, "subtitles", label, track.number == subtitleNumber, () -> readSubtitle(track));
-                } else {
-                    menuMessage(dialog, label + " · External player required");
-                }
+    private void fillTracks(Dialog dialog, int type) {
+        GlassUi.content(dialog).removeAllViews();
+        List<Media3OfflinePlayer.Track> tracks = player.tracks(type);
+        boolean text = type == C.TRACK_TYPE_TEXT;
+        String icon = text ? "subtitles" : "activity";
+        if (text) {
+            option(dialog, icon, "Off", tracks.stream().noneMatch(track -> track.selected),
+                    () -> player.selectTrack(type, null));
+        }
+        for (int i = 0; i < tracks.size(); i++) {
+            Media3OfflinePlayer.Track track = tracks.get(i);
+            String name = trackName(track.format, i + 1);
+            if (track.supported) {
+                option(dialog, icon, name, track.selected, () -> player.selectTrack(type, track));
+            } else {
+                menuMessage(dialog, name + " · External player required");
             }
         }
-
-        List<PlatformVideo.Track> nativeTracks = player.tracks(true);
-        // Use the container's own track names and formats when it has supported MKV tracks.
-        if (!embedded || subtitleCatalog.tracks.stream().noneMatch(MatroskaSubtitles.Track::supported)) {
-            for (int i = 0; i < nativeTracks.size(); i++) {
-                PlatformVideo.Track track = nativeTracks.get(i);
-                option(dialog, "subtitles", trackName(track.language, i + 1) + (embedded ? " · Android" : ""),
-                        subtitleNumber == 0 && nativeSelection == track.index, () -> {
-                            clearEmbeddedSubtitle();
-                            selectPlatformTrack(true, track.index);
-                        });
-            }
+        if (tracks.isEmpty()) {
+            if (player.buffering() && !player.tracksReady()) menuMessage(dialog, "Reading tracks…");
+            else menuMessage(dialog, text ? "No embedded subtitles were found." : "No audio tracks are available.");
         }
-        if (checkingSubtitles) menuMessage(dialog, "Checking the file for embedded subtitles…");
-        else if (subtitleScanFailed) menuMessage(dialog, "Couldn’t check this file for additional subtitles.");
-        else if (!embedded && nativeTracks.isEmpty()) menuMessage(dialog, "No embedded subtitles were found.");
     }
 
     private void menuMessage(Dialog dialog, String message) {
@@ -439,132 +373,32 @@ public final class DownloadedPlayerActivity extends Activity {
         GlassUi.gap(content, 8);
     }
 
-    private void refreshSubtitleMenu() {
-        if (subtitleMenu != null && subtitleMenu == playerMenu && subtitleMenu.isShowing()) fillSubtitleMenu();
+    private static String trackName(Format format, int index) {
+        String language = format.language;
+        String localized = language == null || "und".equals(language) ? ""
+                : Locale.forLanguageTag(language).getDisplayLanguage();
+        String label = format.label == null || format.label.isEmpty() ? "Track " + index : format.label;
+        if (!localized.isEmpty() && !localized.equalsIgnoreCase(label)) label = localized + " · " + label;
+        String subtitleFormat = subtitleFormat(format);
+        if (!subtitleFormat.isEmpty()) label += " · " + subtitleFormat;
+        if ((format.selectionFlags & C.SELECTION_FLAG_FORCED) != 0) label += " · Forced";
+        return label;
     }
 
-    private void selectPlatformTrack(boolean subtitles, int index) {
-        if (!player.selectTrack(subtitles, index)) {
-            Toast.makeText(this, "Android couldn’t select that track.", Toast.LENGTH_SHORT).show();
+    private static String subtitleFormat(Format format) {
+        String type = MimeTypes.APPLICATION_MEDIA3_CUES.equals(format.sampleMimeType)
+                ? format.codecs : format.sampleMimeType;
+        if (type == null) return "";
+        switch (type) {
+            case MimeTypes.APPLICATION_SUBRIP: return "SRT";
+            case MimeTypes.TEXT_SSA: return "ASS/SSA";
+            case MimeTypes.APPLICATION_PGS: return "PGS";
+            case MimeTypes.APPLICATION_VOBSUB: return "VobSub";
+            case MimeTypes.TEXT_VTT:
+            case MimeTypes.APPLICATION_MP4VTT: return "WebVTT";
+            case MimeTypes.APPLICATION_TX3G: return "Timed text";
+            default: return "";
         }
-    }
-
-    private ParcelFileDescriptor.AutoCloseInputStream subtitleFile() throws FileNotFoundException {
-        ParcelFileDescriptor descriptor = getContentResolver().openFileDescriptor(file, "r");
-        if (descriptor == null) throw new FileNotFoundException();
-        return new ParcelFileDescriptor.AutoCloseInputStream(descriptor);
-    }
-
-    private void scanSubtitles() {
-        subtitleWorker = Executors.newSingleThreadExecutor();
-        subtitleWorker.execute(() -> {
-            MatroskaSubtitles.Catalog result;
-            try (ParcelFileDescriptor.AutoCloseInputStream input = subtitleFile()) {
-                result = MatroskaSubtitles.inspect(input.getChannel());
-            } catch (IOException | RuntimeException unavailable) {
-                handler.post(() -> finishSubtitleScan(null, true));
-                return;
-            }
-            handler.post(() -> finishSubtitleScan(result, false));
-        });
-    }
-
-    private void finishSubtitleScan(MatroskaSubtitles.Catalog result, boolean failed) {
-        if (isDestroyed() || isFinishing()) return;
-        subtitleCatalog = result;
-        checkingSubtitles = false;
-        subtitleScanFailed = failed;
-        long restore = subtitleNumber;
-        subtitleNumber = 0;
-        if (result != null && restore != 0) {
-            for (MatroskaSubtitles.Track track : result.tracks) {
-                if (track.number == restore && track.supported()) {
-                    readSubtitle(track);
-                    break;
-                }
-            }
-        }
-        refreshSubtitleMenu();
-    }
-
-    private void readSubtitle(MatroskaSubtitles.Track track) {
-        if (subtitleNumber == track.number && (subtitleTimeline != null || loadingSubtitles)) return;
-        clearEmbeddedSubtitle();
-        player.selectTrack(true, -1);
-        subtitleNumber = track.number;
-        loadingSubtitles = true;
-        int request = subtitleRequest;
-        MatroskaSubtitles.Catalog catalog = subtitleCatalog;
-        subtitleRead = subtitleWorker.submit(() -> {
-            MatroskaSubtitles.Timeline result;
-            try (ParcelFileDescriptor.AutoCloseInputStream input = subtitleFile()) {
-                result = MatroskaSubtitles.read(input.getChannel(), catalog, track);
-            } catch (IOException | RuntimeException unavailable) {
-                handler.post(() -> finishSubtitleRead(request, null));
-                return;
-            }
-            handler.post(() -> finishSubtitleRead(request, result));
-        });
-    }
-
-    private void finishSubtitleRead(int request, MatroskaSubtitles.Timeline result) {
-        if (request != subtitleRequest || isDestroyed() || isFinishing()) return;
-        loadingSubtitles = false;
-        if (result == null || result.isEmpty()) {
-            subtitleNumber = 0;
-            subtitleError = result == null ? "Couldn’t read the selected subtitle track."
-                    : "The selected subtitle track has no readable captions.";
-            if (playerVisible) Toast.makeText(this, subtitleError, Toast.LENGTH_LONG).show();
-        } else {
-            subtitleTimeline = result;
-        }
-        refreshSubtitleMenu();
-        updateSubtitle();
-    }
-
-    private void clearEmbeddedSubtitle() {
-        ++subtitleRequest;
-        if (subtitleRead != null) subtitleRead.cancel(true);
-        subtitleNumber = 0;
-        loadingSubtitles = false;
-        subtitleTimeline = null;
-        subtitleError = null;
-        handler.removeCallbacks(subtitleTick);
-        subtitlePicture.show(null);
-        showCaption("");
-    }
-
-    private void showCaption(String text) {
-        if (renderedSubtitle.equals(text)) return;
-        renderedSubtitle = text;
-        timedText.setText(text);
-        timedText.setVisibility(text.isEmpty() ? View.GONE : View.VISIBLE);
-    }
-
-    private void updateSubtitle() {
-        handler.removeCallbacks(subtitleTick);
-        if (!playerVisible || subtitleTimeline == null) return;
-        if (!player.isOpen() || player.ended()) {
-            subtitlePicture.show(null);
-            showCaption("");
-            return;
-        }
-        long time = player.position();
-        showCaption(subtitleTimeline.textAt(time));
-        subtitlePicture.show(subtitleTimeline.pictureAt(time));
-        if (player.wantsPlay()) handler.postDelayed(subtitleTick, 100);
-    }
-
-    private static String languageSuffix(String language) {
-        if (language == null || language.isEmpty() || "und".equals(language)) return "";
-        return " · " + Locale.forLanguageTag(language).getDisplayLanguage();
-    }
-
-    private static String trackName(String language, int index) {
-        if (language != null && !language.isEmpty() && !"und".equals(language)) {
-            return Locale.forLanguageTag(language).getDisplayLanguage() + " · Track " + index;
-        }
-        return "Track " + index;
     }
 
     @Override protected void onSaveInstanceState(Bundle state) {
@@ -577,7 +411,7 @@ public final class DownloadedPlayerActivity extends Activity {
         state.putInt("normal-orientation", normalOrientation);
         state.putFloat("speed", speed);
         state.putFloat("brightness", getWindow().getAttributes().screenBrightness);
-        state.putLong("embedded-subtitle", subtitleNumber);
+        if (player != null) state.putBundle("track-selection", player.trackSelection());
     }
 
     @Override protected void onPause() {
@@ -586,20 +420,12 @@ public final class DownloadedPlayerActivity extends Activity {
     }
 
     @Override protected void onStop() {
-        playerVisible = false;
         handler.removeCallbacks(checkpoint);
-        handler.removeCallbacks(subtitleTick);
-        if (subtitlePicture != null) subtitlePicture.show(null);
-        if (timedText != null) showCaption("");
         rememberPosition();
         if (player != null && player.isOpen()) {
             controls.attach(null);
             playerView.setKeepScreenOn(false);
             player.close();
-        }
-        if (registeredAudioOutput) {
-            unregisterReceiver(audioOutput);
-            registeredAudioOutput = false;
         }
         if (playbackError != null) playbackError.dismiss();
         if (playerMenu != null) playerMenu.dismiss();
@@ -607,7 +433,6 @@ public final class DownloadedPlayerActivity extends Activity {
     }
 
     @Override protected void onDestroy() {
-        if (subtitleWorker != null) subtitleWorker.shutdownNow();
         handler.removeCallbacksAndMessages(null);
         super.onDestroy();
     }

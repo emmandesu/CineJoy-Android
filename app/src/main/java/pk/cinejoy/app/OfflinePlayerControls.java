@@ -36,6 +36,7 @@ final class OfflinePlayerControls extends FrameLayout {
     private final FrameLayout fullscreen;
     private final LinearLayout footer;
     private final TextView skipFeedback;
+    private final TextView bufferStatus;
     private final TextView elapsed;
     private final TextView length;
     private final SeekBar timeline;
@@ -43,8 +44,10 @@ final class OfflinePlayerControls extends FrameLayout {
     private final Runnable hide = () -> setControlsVisible(false);
     private final Runnable hideUnlock = this::fadeUnlock;
     private final Runnable hideSkipFeedback = () -> showSkipFeedback(0);
+    private final Runnable revealBufferStatus = this::showBufferStatus;
     private final IntConsumer captionClearance;
-    private PlatformVideo player;
+    private Media3OfflinePlayer player;
+    private boolean awaitingBufferStatus;
     private boolean scrubbing;
     private boolean adjustingBrightness;
     private boolean locked;
@@ -159,6 +162,15 @@ final class OfflinePlayerControls extends FrameLayout {
         LayoutParams feedbackPosition = new LayoutParams(-2, -2, Gravity.TOP | Gravity.CENTER_HORIZONTAL);
         feedbackPosition.topMargin = dp(60);
         addView(skipFeedback, feedbackPosition);
+        bufferStatus = GlassUi.label(context, "", 13, GlassUi.WHITE, true);
+        bufferStatus.setGravity(Gravity.CENTER);
+        bufferStatus.setPadding(dp(14), dp(7), dp(14), dp(7));
+        bufferStatus.setVisibility(INVISIBLE);
+        touchButton(bufferStatus, "Retry playback", () -> {
+            if (player != null && player.stalled() && !locked && !menuOpen) player.retry();
+        });
+        roundButton(bufferStatus, false, 0);
+        addView(bufferStatus, new LayoutParams(feedbackPosition));
         timeline.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
             @Override public void onStartTrackingTouch(SeekBar bar) {
                 scrubbing = true;
@@ -274,6 +286,7 @@ final class OfflinePlayerControls extends FrameLayout {
                 new LayoutParams(dp(19), dp(19), Gravity.CENTER));
         lockButton.setContentDescription(lock ? "Unlock controls" : "Lock controls");
         setControlsVisible(!locked);
+        updateBufferStatus();
         if (locked) showUnlock();
     }
 
@@ -347,6 +360,7 @@ final class OfflinePlayerControls extends FrameLayout {
             skipFeedback.setVisibility(INVISIBLE);
             return;
         }
+        if (bufferStatus.getVisibility() == VISIBLE) return;
         skipFeedback.setText(offset < 0 ? "−10 s" : "+10 s");
         skipFeedback.setVisibility(VISIBLE);
         postDelayed(hideSkipFeedback, 800);
@@ -390,9 +404,10 @@ final class OfflinePlayerControls extends FrameLayout {
         super.onMeasure(widthSpec, heightSpec);
     }
 
-    void attach(PlatformVideo current) {
+    void attach(Media3OfflinePlayer current) {
         showSkipFeedback(0);
         player = current;
+        updateBufferStatus();
         scrubbing = false;
         adjustingBrightness = false;
         wasPlaying = false;
@@ -418,12 +433,42 @@ final class OfflinePlayerControls extends FrameLayout {
         menuOpen = open;
         if (open) showSkipFeedback(0);
         setControlsVisible(!open);
+        updateBufferStatus();
     }
 
     void playbackChanged() {
+        updateBufferStatus();
         if (locked || menuOpen) return;
         if (player == null || !player.wantsPlay()) setControlsVisible(true);
         else if (overlayVisible()) update();
+    }
+
+    private void updateBufferStatus() {
+        if (player == null || !player.buffering() || menuOpen
+                || (locked && player.stalled())) {
+            removeCallbacks(revealBufferStatus);
+            awaitingBufferStatus = false;
+            bufferStatus.setVisibility(INVISIBLE);
+        } else if (player.stalled() || bufferStatus.getVisibility() == VISIBLE) {
+            showBufferStatus();
+        } else if (!awaitingBufferStatus) {
+            awaitingBufferStatus = true;
+            postDelayed(revealBufferStatus, 300);
+        }
+    }
+
+    private void showBufferStatus() {
+        awaitingBufferStatus = false;
+        if (player == null || !player.buffering()) return;
+        boolean retry = player.stalled();
+        String label = retry ? "Retry playback" : player.seeking() ? "Seeking…" : "Loading video…";
+        showSkipFeedback(0);
+        bufferStatus.setText(label);
+        bufferStatus.setContentDescription(retry ? label : null);
+        bufferStatus.setMinHeight(retry ? dp(48) : 0);
+        bufferStatus.setFocusable(retry);
+        bufferStatus.setClickable(retry);
+        bufferStatus.setVisibility(VISIBLE);
     }
 
     private void togglePlayback() {
@@ -504,6 +549,8 @@ final class OfflinePlayerControls extends FrameLayout {
     @Override protected void onDetachedFromWindow() {
         removeCallbacks(tick);
         removeCallbacks(hide);
+        removeCallbacks(revealBufferStatus);
+        awaitingBufferStatus = false;
         resetUnlockFade();
         showSkipFeedback(0);
         super.onDetachedFromWindow();

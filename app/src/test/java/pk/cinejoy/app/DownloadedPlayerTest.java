@@ -5,7 +5,6 @@ import android.app.Dialog;
 import android.content.Context;
 import android.content.Intent;
 import android.content.pm.ActivityInfo;
-import android.media.MediaPlayer;
 import android.net.Uri;
 import android.os.Bundle;
 import android.os.Looper;
@@ -14,11 +13,16 @@ import android.provider.Settings;
 import android.view.MotionEvent;
 import android.view.View;
 import android.view.ViewGroup;
-import android.widget.FrameLayout;
-import android.widget.VideoView;
 import android.widget.SeekBar;
 import android.widget.TextView;
 import android.view.accessibility.AccessibilityNodeInfo;
+import androidx.annotation.OptIn;
+import androidx.media3.common.Player;
+import androidx.media3.common.util.UnstableApi;
+import androidx.media3.exoplayer.ExoPlayer;
+import androidx.media3.exoplayer.SeekParameters;
+import androidx.media3.ui.SubtitleView;
+import java.lang.reflect.Proxy;
 import java.time.Duration;
 import java.util.ArrayList;
 import org.junit.Test;
@@ -35,6 +39,7 @@ import static org.junit.Assert.*;
 
 @RunWith(RobolectricTestRunner.class)
 @Config(sdk = 28)
+@OptIn(markerClass = UnstableApi.class)
 public final class DownloadedPlayerTest {
     @Test public void playbackPositionSurvivesRenameAndClearsOnCompletion() {
         Context app = RuntimeEnvironment.getApplication();
@@ -82,7 +87,7 @@ public final class DownloadedPlayerTest {
                      Robolectric.buildActivity(DownloadedPlayerActivity.class, intent).create()) {
             DownloadedPlayerActivity activity = controller.get();
             View root = activity.findViewById(android.R.id.content);
-            VideoView video = videoView(root);
+            OfflineVideoView video = videoView(root);
             assertNotNull(video);
             int initialOrientation = activity.getRequestedOrientation();
             View fullscreen = button(root, "Fullscreen");
@@ -99,11 +104,9 @@ public final class DownloadedPlayerTest {
 
     @Test public void cropFillsWhileStretchUsesTheExactViewport() {
         OfflineVideoView view = new OfflineVideoView(RuntimeEnvironment.getApplication());
-        // Emulate the video dimensions VideoView receives from the platform decoder.
-        ReflectionHelpers.setField(view, "mVideoWidth", 1920);
-        ReflectionHelpers.setField(view, "mVideoHeight", 1080);
+        view.videoSize(1920, 1080, 1f);
 
-        assertSize(view, 360, 640, 360, 202);
+        assertSize(view, 360, 640, 360, 203);
         view.fit(OfflineVideoView.Fit.CROP);
         assertSize(view, 360, 640, 1138, 640);
         assertSize(view, 720, 360, 720, 405);
@@ -121,7 +124,7 @@ public final class DownloadedPlayerTest {
         try (ActivityController<DownloadedPlayerActivity> controller =
                      Robolectric.buildActivity(DownloadedPlayerActivity.class, intent).create()) {
             View root = controller.get().findViewById(android.R.id.content);
-            OfflineVideoView video = (OfflineVideoView) videoView(root);
+            OfflineVideoView video = videoView(root);
             assertEquals(OfflineVideoView.Fit.FIT, video.fit());
             View fit = button(root, "Video fit");
             for (String label : new String[]{"Subtitles", "Video fit", "Settings", "Fullscreen"}) {
@@ -148,7 +151,7 @@ public final class DownloadedPlayerTest {
         try (ActivityController<DownloadedPlayerActivity> controller =
                      Robolectric.buildActivity(DownloadedPlayerActivity.class, intent).create()) {
             View root = controller.get().findViewById(android.R.id.content);
-            assertEquals(OfflineVideoView.Fit.CROP, ((OfflineVideoView) videoView(root)).fit());
+            assertEquals(OfflineVideoView.Fit.CROP, (videoView(root)).fit());
         }
     }
 
@@ -200,38 +203,113 @@ public final class DownloadedPlayerTest {
             Activity activity = controller.get();
             OfflinePlayerControls controls = new OfflinePlayerControls(activity, "Local test",
                     () -> {}, () -> {}, () -> {}, () -> {}, () -> {}, 60, percent -> {}, margin -> {});
-            VideoView video = new VideoView(activity) {
-                @Override public int getDuration() { return 100_000; }
-                @Override public int getCurrentPosition() { return 40_000; }
-                @Override public boolean canSeekForward() { return true; }
-            };
-            PlatformVideo player = new PlatformVideo(activity, video, () -> {}, () -> {}, cue -> {});
-            MediaPlayer decoder = new MediaPlayer() {
-                @Override public void seekTo(long position, int mode) {}
-            };
-            try {
-                ReflectionHelpers.setField(player, "decoder", decoder);
-                activity.setContentView(controls);
-                controls.attach(player);
-                layout(controls, 640, 360);
-                View target = button(controls, "Hide playback controls");
+            FakeEngine engine = new FakeEngine();
+            Media3OfflinePlayer player = engine.attach(new OfflineVideoView(activity));
+            activity.setContentView(controls);
+            controls.attach(player);
+            layout(controls, 640, 360);
+            View target = button(controls, "Hide playback controls");
 
-                doubleTap(target, target.getWidth() * .2f);
-                assertEquals(30_000, player.position());
-                Shadows.shadowOf(Looper.getMainLooper()).idleFor(Duration.ofSeconds(1));
+            doubleTap(target, target.getWidth() * .2f);
+            assertEquals(30_000, player.position());
+            advanceBy(1000);
+            assertEquals(30_000, engine.position);
 
-                doubleTap(target, target.getWidth() * .8f);
-                assertEquals(40_000, player.position());
-                Shadows.shadowOf(Looper.getMainLooper()).idleFor(Duration.ofSeconds(1));
+            doubleTap(target, target.getWidth() * .8f);
+            assertEquals(40_000, player.position());
+            advanceBy(1000);
+            assertEquals(40_000, engine.position);
 
-                controls.setLocked(true);
-                doubleTap(target, target.getWidth() * .8f);
-                assertEquals(40_000, player.position());
-                assertTrue(controls.locked());
-            } finally {
-                decoder.release();
-            }
+            controls.setLocked(true);
+            doubleTap(target, target.getWidth() * .8f);
+            assertEquals(40_000, player.position());
+            assertTrue(controls.locked());
+            player.close();
         }
+    }
+
+    @Test public void rapidSeeksReachTheLatestTargetWithoutWaitingForTheFirst() {
+        FakeEngine engine = new FakeEngine();
+        Media3OfflinePlayer player = engine.attach(new OfflineVideoView(RuntimeEnvironment.getApplication()));
+        try {
+            player.seekBy(10_000);
+            player.seekBy(10_000);
+            player.seekBy(10_000);
+            assertEquals(70_000, player.position());
+            advanceBy(150);
+            assertEquals(70_000, engine.position);
+            assertEquals(1, engine.seeks);
+            assertSame(SeekParameters.CLOSEST_SYNC, engine.seekParameters);
+
+            engine.state = Player.STATE_BUFFERING;
+            player.seekBy(10_000);
+            advanceBy(150);
+            assertEquals(80_000, engine.position);
+            assertEquals(2, engine.seeks);
+        } finally {
+            player.close();
+        }
+    }
+
+    @Test public void stalledSeekReopensTheFileOnceAtTheRequestedPosition() {
+        FakeEngine engine = new FakeEngine();
+        Media3OfflinePlayer player = engine.attach(new OfflineVideoView(RuntimeEnvironment.getApplication()));
+        try {
+            engine.state = Player.STATE_BUFFERING;
+            player.seekTo(60_000);
+            advanceBy(8_200);
+            assertEquals(1, engine.prepares);
+            assertEquals(60_000, engine.position);
+            assertFalse(player.stalled());
+            advanceBy(8_000);
+            assertEquals(1, engine.prepares);
+            assertTrue(player.stalled());
+
+            player.retry();
+            assertEquals(2, engine.prepares);
+            assertFalse(player.stalled());
+        } finally {
+            player.close();
+        }
+    }
+
+    private static final class FakeEngine {
+        long position = 40_000;
+        int state = Player.STATE_READY;
+        int seeks;
+        int prepares;
+        SeekParameters seekParameters;
+
+        Media3OfflinePlayer attach(OfflineVideoView view) {
+            Media3OfflinePlayer player = new Media3OfflinePlayer(view, () -> {}, () -> {}, cues -> {});
+            ExoPlayer engine = (ExoPlayer) Proxy.newProxyInstance(ExoPlayer.class.getClassLoader(),
+                    new Class<?>[]{ExoPlayer.class}, (proxy, method, args) -> {
+                        switch (method.getName()) {
+                            case "getPlaybackState": return state;
+                            case "getDuration": return 100_000L;
+                            case "getCurrentPosition": return position;
+                            case "isCurrentMediaItemSeekable": return true;
+                            case "getPlayWhenReady":
+                            case "isPlaying": return false;
+                            case "setSeekParameters": seekParameters = (SeekParameters) args[0]; return null;
+                            case "seekTo": position = (long) args[0]; seeks++; return null;
+                            case "setMediaItem": position = (long) args[1]; return null;
+                            case "prepare": prepares++; return null;
+                            case "removeListener":
+                            case "stop":
+                            case "release":
+                            case "getTrackSelectionParameters": return null;
+                            default: throw new AssertionError(method.getName());
+                        }
+                    });
+            ReflectionHelpers.setField(player, "engine", engine);
+            ReflectionHelpers.setField(player, "file", Uri.parse("content://test/downloads/movie.mkv"));
+            return player;
+        }
+    }
+
+    private static void advanceBy(long millis) {
+        Shadows.shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(millis));
     }
 
     @Test public void textCaptionsClearThePlaybackToolbarAndDropWhenItHides() {
@@ -242,17 +320,15 @@ public final class DownloadedPlayerTest {
                      Robolectric.buildActivity(DownloadedPlayerActivity.class, intent).create().visible()) {
             DownloadedPlayerActivity activity = controller.get();
             View root = activity.findViewById(android.R.id.content);
-            TextView caption = ReflectionHelpers.getField(activity, "timedText");
-            caption.setText("A subtitle");
-            caption.setVisibility(View.VISIBLE);
+            SubtitleView caption = ReflectionHelpers.getField(activity, "subtitles");
             layout(root, 640, 360);
-            int shown = ((FrameLayout.LayoutParams) caption.getLayoutParams()).bottomMargin;
+            int shown = caption.getPaddingBottom();
             assertTrue(shown > GlassUi.dp(activity, 80));
             assertTrue(button(root, "Hide playback controls").performClick());
             assertEquals(GlassUi.dp(activity, 24),
-                    ((FrameLayout.LayoutParams) caption.getLayoutParams()).bottomMargin);
+                    caption.getPaddingBottom());
             assertTrue(button(root, "Show playback controls").performClick());
-            assertEquals(shown, ((FrameLayout.LayoutParams) caption.getLayoutParams()).bottomMargin);
+            assertEquals(shown, caption.getPaddingBottom());
         }
     }
 
@@ -282,12 +358,12 @@ public final class DownloadedPlayerTest {
         assertEquals(expectedHeight, view.getMeasuredHeight());
     }
 
-    private static VideoView videoView(View root) {
-        if (root instanceof VideoView) return (VideoView) root;
+    private static OfflineVideoView videoView(View root) {
+        if (root instanceof OfflineVideoView) return (OfflineVideoView) root;
         if (root instanceof ViewGroup) {
             ViewGroup group = (ViewGroup) root;
             for (int i = 0; i < group.getChildCount(); i++) {
-                VideoView match = videoView(group.getChildAt(i));
+                OfflineVideoView match = videoView(group.getChildAt(i));
                 if (match != null) return match;
             }
         }
