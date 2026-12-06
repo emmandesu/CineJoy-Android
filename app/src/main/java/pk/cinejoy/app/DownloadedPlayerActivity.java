@@ -20,6 +20,7 @@ import android.os.Handler;
 import android.os.Looper;
 import android.os.ParcelFileDescriptor;
 import android.provider.Settings;
+import android.text.TextUtils;
 import android.view.Gravity;
 import android.view.View;
 import android.view.WindowManager;
@@ -159,7 +160,7 @@ public final class DownloadedPlayerActivity extends Activity {
         timedText.setShadowLayer(GlassUi.dp(this, 3), 0, 1, Color.BLACK);
         timedText.setVisibility(View.GONE);
         FrameLayout.LayoutParams cue = new FrameLayout.LayoutParams(-1, -2, Gravity.BOTTOM);
-        cue.setMargins(GlassUi.dp(this, 24), 0, GlassUi.dp(this, 24), GlassUi.dp(this, 76));
+        cue.setMargins(GlassUi.dp(this, 24), 0, GlassUi.dp(this, 24), GlassUi.dp(this, 24));
         videoRegion.addView(timedText, cue);
         subtitlePicture = new SubtitlePictureView(playerView);
         videoRegion.addView(subtitlePicture, new FrameLayout.LayoutParams(-1, -1));
@@ -167,7 +168,12 @@ public final class DownloadedPlayerActivity extends Activity {
         if (state != null) windowBrightness(state.getFloat("brightness", WindowManager.LayoutParams.BRIGHTNESS_OVERRIDE_NONE));
         controls = new OfflinePlayerControls(this, title, this::goBack,
                 () -> setFullscreen(!fullscreen), this::showSubtitles, this::showVideoFit, this::settings,
-                brightnessPercent(), percent -> windowBrightness(percent / 100f));
+                brightnessPercent(), percent -> windowBrightness(percent / 100f), clearance -> {
+                    if (cue.bottomMargin != clearance) {
+                        cue.bottomMargin = clearance;
+                        timedText.setLayoutParams(cue);
+                    }
+                });
         root.addView(controls, new FrameLayout.LayoutParams(-1, -1));
         if (state != null && state.getBoolean("controls-locked")) controls.setLocked(true);
         player = new PlatformVideo(this, playerView, this::playbackChanged, this::playbackError, text -> {
@@ -203,6 +209,7 @@ public final class DownloadedPlayerActivity extends Activity {
 
     private void playbackChanged() {
         if (player == null || !player.isOpen()) return;
+        speed = player.speed();
         playerView.setKeepScreenOn(player.wantsPlay());
         controls.playbackChanged();
         updateSubtitle();
@@ -301,13 +308,38 @@ public final class DownloadedPlayerActivity extends Activity {
         }), new LinearLayout.LayoutParams(-1, -2));
     }
 
+    private void setting(Dialog dialog, String icon, String name, String value, Runnable action) {
+        LinearLayout item = (LinearLayout) GlassUi.menuItem(this, icon, name, false, () -> {
+            dialog.dismiss();
+            action.run();
+        });
+        TextView summary = GlassUi.label(this, value, 12, GlassUi.MUTED, false);
+        summary.setSingleLine();
+        summary.setEllipsize(TextUtils.TruncateAt.END);
+        summary.setMaxWidth(GlassUi.dp(this, 108));
+        summary.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+        item.setContentDescription(name + ", " + value);
+        item.addView(summary, new LinearLayout.LayoutParams(-2, -2));
+        GlassUi.content(dialog).addView(item, new LinearLayout.LayoutParams(-1, -2));
+    }
+
     private void settings() {
         if (player == null) return;
         Dialog dialog = sheet("Playback settings");
-        option(dialog, "sliders", "Playback speed", false, this::showSpeeds);
-        option(dialog, "activity", "Audio track", false, this::showAudioTracks);
+        setting(dialog, "sliders", "Playback speed", speed == 1f ? "1×" : speed + "×", this::showSpeeds);
+        setting(dialog, "activity", "Audio track", audioTrackSummary(), this::showAudioTracks);
         option(dialog, "external", "Play in external player", false, this::external);
         dialog.show();
+    }
+
+    private String audioTrackSummary() {
+        int selected = player.selectedTrack(false);
+        List<PlatformVideo.Track> tracks = player.tracks(false);
+        for (int i = 0; i < tracks.size(); i++) {
+            PlatformVideo.Track track = tracks.get(i);
+            if (track.index == selected) return trackName(track.language, i + 1);
+        }
+        return "Default";
     }
 
     private void showVideoFit() {

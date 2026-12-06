@@ -1,15 +1,20 @@
 package pk.cinejoy.app;
 
+import android.app.Activity;
 import android.app.Dialog;
 import android.content.Context;
 import android.content.Intent;
 import android.content.pm.ActivityInfo;
+import android.media.MediaPlayer;
 import android.net.Uri;
 import android.os.Bundle;
 import android.os.Looper;
+import android.os.SystemClock;
 import android.provider.Settings;
+import android.view.MotionEvent;
 import android.view.View;
 import android.view.ViewGroup;
+import android.widget.FrameLayout;
 import android.widget.VideoView;
 import android.widget.SeekBar;
 import android.widget.TextView;
@@ -188,6 +193,86 @@ public final class DownloadedPlayerTest {
             assertTrue(brightness.isShown());
             assertSame(lock, button(root, "Lock controls"));
         }
+    }
+
+    @Test public void doubleTapSeeksBothWaysAndLeavesPlaybackAloneWhileLocked() {
+        try (ActivityController<Activity> controller = Robolectric.buildActivity(Activity.class).setup()) {
+            Activity activity = controller.get();
+            OfflinePlayerControls controls = new OfflinePlayerControls(activity, "Local test",
+                    () -> {}, () -> {}, () -> {}, () -> {}, () -> {}, 60, percent -> {}, margin -> {});
+            VideoView video = new VideoView(activity) {
+                @Override public int getDuration() { return 100_000; }
+                @Override public int getCurrentPosition() { return 40_000; }
+                @Override public boolean canSeekForward() { return true; }
+            };
+            PlatformVideo player = new PlatformVideo(activity, video, () -> {}, () -> {}, cue -> {});
+            MediaPlayer decoder = new MediaPlayer() {
+                @Override public void seekTo(long position, int mode) {}
+            };
+            try {
+                ReflectionHelpers.setField(player, "decoder", decoder);
+                activity.setContentView(controls);
+                controls.attach(player);
+                layout(controls, 640, 360);
+                View target = button(controls, "Hide playback controls");
+
+                doubleTap(target, target.getWidth() * .2f);
+                assertEquals(30_000, player.position());
+                Shadows.shadowOf(Looper.getMainLooper()).idleFor(Duration.ofSeconds(1));
+
+                doubleTap(target, target.getWidth() * .8f);
+                assertEquals(40_000, player.position());
+                Shadows.shadowOf(Looper.getMainLooper()).idleFor(Duration.ofSeconds(1));
+
+                controls.setLocked(true);
+                doubleTap(target, target.getWidth() * .8f);
+                assertEquals(40_000, player.position());
+                assertTrue(controls.locked());
+            } finally {
+                decoder.release();
+            }
+        }
+    }
+
+    @Test public void textCaptionsClearThePlaybackToolbarAndDropWhenItHides() {
+        Context app = RuntimeEnvironment.getApplication();
+        Intent intent = new Intent(app, DownloadedPlayerActivity.class)
+                .setData(Uri.parse("content://test/downloads/video.mkv")).putExtra("title", "Local test");
+        try (ActivityController<DownloadedPlayerActivity> controller =
+                     Robolectric.buildActivity(DownloadedPlayerActivity.class, intent).create().visible()) {
+            DownloadedPlayerActivity activity = controller.get();
+            View root = activity.findViewById(android.R.id.content);
+            TextView caption = ReflectionHelpers.getField(activity, "timedText");
+            caption.setText("A subtitle");
+            caption.setVisibility(View.VISIBLE);
+            layout(root, 640, 360);
+            int shown = ((FrameLayout.LayoutParams) caption.getLayoutParams()).bottomMargin;
+            assertTrue(shown > GlassUi.dp(activity, 80));
+            assertTrue(button(root, "Hide playback controls").performClick());
+            assertEquals(GlassUi.dp(activity, 24),
+                    ((FrameLayout.LayoutParams) caption.getLayoutParams()).bottomMargin);
+            assertTrue(button(root, "Show playback controls").performClick());
+            assertEquals(shown, ((FrameLayout.LayoutParams) caption.getLayoutParams()).bottomMargin);
+        }
+    }
+
+    private static void doubleTap(View target, float x) {
+        long now = SystemClock.uptimeMillis();
+        for (int offset : new int[]{0, 120}) {
+            long downTime = now + offset;
+            for (int action : new int[]{MotionEvent.ACTION_DOWN, MotionEvent.ACTION_UP}) {
+                MotionEvent event = MotionEvent.obtain(downTime, downTime + (action == MotionEvent.ACTION_UP ? 20 : 0),
+                        action, x, target.getHeight() / 3f, 0);
+                target.dispatchTouchEvent(event);
+                event.recycle();
+            }
+        }
+    }
+
+    private static void layout(View view, int width, int height) {
+        view.measure(View.MeasureSpec.makeMeasureSpec(width, View.MeasureSpec.EXACTLY),
+                View.MeasureSpec.makeMeasureSpec(height, View.MeasureSpec.EXACTLY));
+        view.layout(0, 0, width, height);
     }
 
     private static void assertSize(OfflineVideoView view, int width, int height, int expectedWidth, int expectedHeight) {
