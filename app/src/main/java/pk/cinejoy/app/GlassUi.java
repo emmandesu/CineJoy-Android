@@ -31,8 +31,11 @@ final class GlassUi {
     static Drawable surface(Context c,int radius,boolean accent){GradientDrawable background=new GradientDrawable();background.setColor(accent?WHITE:CARD);background.setCornerRadius(dp(c,radius));background.setStroke(dp(c,1),accent?WHITE:BORDER);return background;}
     static Drawable backdrop(){return new android.graphics.drawable.ColorDrawable(PAGE);}
     static void tappable(View v,int radius,boolean accent){
+        tappable(v, radius, surface(v.getContext(), radius, accent));
+    }
+    static void tappable(View v, int radius, Drawable background) {
         Context c=v.getContext();GradientDrawable mask=new GradientDrawable();mask.setColor(Color.WHITE);mask.setCornerRadius(dp(c,radius));
-        v.setBackground(new RippleDrawable(ColorStateList.valueOf(0x28FFFFFF),surface(c,radius,accent),mask));
+        v.setBackground(new RippleDrawable(ColorStateList.valueOf(0x28FFFFFF),background,mask));
         v.setClickable(true);v.setFocusable(true);
     }
     static View icon(Context c,String name,int color){return new LineIcon(c,name,color);}
@@ -80,16 +83,74 @@ final class GlassUi {
         return item;
     }
     static Dialog fullPage(Activity activity, View content) {
+        return fullPage(activity, content, false);
+    }
+
+    static Dialog translucentPage(Activity activity, View content) {
+        return fullPage(activity, content, true);
+    }
+
+    private static Dialog fullPage(Activity activity, View content, boolean translucent) {
         Dialog dialog = new Dialog(activity, R.style.Theme_CineJoy_GlassDialog);
         dialog.requestWindowFeature(Window.FEATURE_NO_TITLE);
         dialog.setContentView(content);
         Window window = dialog.getWindow();
-        window.setBackgroundDrawable(backdrop());
+        if (translucent) GlassBackdrop.page(window);
+        else window.setBackgroundDrawable(backdrop());
         window.clearFlags(WindowManager.LayoutParams.FLAG_DIM_BEHIND);
         window.setLayout(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT);
         window.setWindowAnimations(R.style.CineJoyPageMotion);
         return dialog;
     }
+    static Dialog dropdown(Activity activity, View anchor, View content, int maxWidthDp) {
+        Dialog dialog = new Dialog(activity, R.style.Theme_CineJoy_GlassDialog);
+        dialog.requestWindowFeature(Window.FEATURE_NO_TITLE);
+        dialog.setCanceledOnTouchOutside(true);
+        ScrollView scroll = new ScrollView(activity);
+        scroll.addView(content, new ScrollView.LayoutParams(-1, -2));
+        dialog.setContentView(scroll);
+
+        Rect frame = new Rect();
+        anchor.getWindowVisibleDisplayFrame(frame);
+        int[] location = new int[2];
+        anchor.getLocationOnScreen(location);
+        Rect button = new Rect(location[0], location[1],
+                location[0] + anchor.getWidth(), location[1] + anchor.getHeight());
+        int margin = dp(activity, 12);
+        int width = Math.max(1, Math.min(dp(activity, maxWidthDp), frame.width() - 2 * margin));
+        scroll.measure(View.MeasureSpec.makeMeasureSpec(width, View.MeasureSpec.EXACTLY),
+                View.MeasureSpec.makeMeasureSpec(frame.height(), View.MeasureSpec.AT_MOST));
+        boolean rtl = anchor.getLayoutDirection() == View.LAYOUT_DIRECTION_RTL;
+        Rect bounds = dropdownBounds(frame, button, width, scroll.getMeasuredHeight(), margin,
+                dp(activity, 6), rtl);
+
+        Window window = dialog.getWindow();
+        WindowManager.LayoutParams params = window.getAttributes();
+        params.gravity = Gravity.TOP | Gravity.START;
+        params.x = rtl ? frame.right - bounds.right : bounds.left - frame.left;
+        params.y = bounds.top - frame.top;
+        params.width = bounds.width();
+        params.height = bounds.height();
+        window.setAttributes(params);
+        window.clearFlags(WindowManager.LayoutParams.FLAG_DIM_BEHIND);
+        window.setWindowAnimations(R.style.CineJoyPageMotion);
+        GlassBackdrop.menu(window);
+        return dialog;
+    }
+
+    static Rect dropdownBounds(Rect frame, Rect button, int width, int height, int margin, int gap,
+                               boolean rtl) {
+        int left = rtl ? button.left : button.right - width;
+        left = Math.max(frame.left + margin, Math.min(left, frame.right - margin - width));
+        int below = button.bottom + gap;
+        int belowSpace = frame.bottom - margin - below;
+        int aboveSpace = button.top - gap - frame.top - margin;
+        boolean opensAbove = height > belowSpace && aboveSpace > belowSpace;
+        int fittingHeight = Math.max(1, Math.min(height, opensAbove ? aboveSpace : belowSpace));
+        int top = opensAbove ? button.top - gap - fittingHeight : below;
+        return new Rect(left, top, left + width, top + fittingHeight);
+    }
+
     static LinearLayout pageHeader(Context c,String title,String icon,Runnable close){
         return pageHeader(c,title,icon,close,null);
     }
@@ -183,12 +244,11 @@ final class GlassUi {
         // WindowManager needs the final bounds before attaching the first frame.
         Window window = dialog.getWindow();
         int available = activity.getResources().getDisplayMetrics().widthPixels - dp(activity, 24);
-        window.setBackgroundDrawable(surface(activity, 16, false));
+        GlassBackdrop.sheet(window);
         WindowManager.LayoutParams params = window.getAttributes();
         params.width = Math.min(available, dp(activity, 350));
         params.height = ViewGroup.LayoutParams.WRAP_CONTENT;
         params.gravity = Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL;
-        params.dimAmount = .42f;
         params.y = dp(activity, 8);
         window.setAttributes(params);
         window.addFlags(WindowManager.LayoutParams.FLAG_DIM_BEHIND);

@@ -2,6 +2,7 @@ package pk.cinejoy.app;
 
 import android.app.Activity;
 import android.app.Dialog;
+import android.graphics.Rect;
 import android.view.Gravity;
 import android.view.ViewGroup;
 import android.view.WindowManager;
@@ -13,6 +14,7 @@ import org.robolectric.annotation.Config;
 
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
+import static org.junit.Assert.assertTrue;
 
 @RunWith(RobolectricTestRunner.class)
 @Config(sdk = 28, qualifiers = "w393dp-h852dp-xhdpi")
@@ -39,5 +41,43 @@ public class NativeDialogTest {
         assertEquals(ViewGroup.LayoutParams.WRAP_CONTENT, bounds.height);
         assertEquals(Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL, bounds.gravity);
         assertEquals(R.style.CineJoySheetMotion, bounds.windowAnimations);
+    }
+
+    @Test public void glassPageRetainsTheFullPageAnimationAndReadableFallback() {
+        Activity activity = Robolectric.buildActivity(Activity.class).setup().get();
+        Dialog page = GlassUi.translucentPage(activity, GlassUi.column(activity));
+        WindowManager.LayoutParams params = page.getWindow().getAttributes();
+
+        assertEquals(ViewGroup.LayoutParams.MATCH_PARENT, params.width);
+        assertEquals(ViewGroup.LayoutParams.MATCH_PARENT, params.height);
+        assertEquals(R.style.CineJoyPageMotion, params.windowAnimations);
+        assertEquals(0, params.flags & WindowManager.LayoutParams.FLAG_DIM_BEHIND);
+        int fallbackAlpha = GlassBackdrop.pageTint(false).getAlpha();
+        assertTrue(fallbackAlpha > GlassBackdrop.pageTint(true).getAlpha());
+        assertTrue(fallbackAlpha < 255);
+    }
+
+    @Test @Config(sdk = 35)
+    public void modernSheetsConfigureBlurBeforeOpening() {
+        Activity activity = Robolectric.buildActivity(Activity.class).setup().get();
+        Dialog sheet = GlassUi.sheet(activity, "Download details", null);
+        WindowManager.LayoutParams params = sheet.getWindow().getAttributes();
+
+        assertFalse(sheet.isShowing());
+        assertTrue((params.flags & WindowManager.LayoutParams.FLAG_BLUR_BEHIND) != 0);
+        assertEquals(GlassUi.dp(activity, 12), params.getBlurBehindRadius());
+        assertEquals(Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL, params.gravity);
+    }
+
+    @Test public void overflowFollowsTheAnchorAndFitsAboveWhenSpaceRunsOut() {
+        Rect viewport = new Rect(30, 60, 430, 680);
+        assertEquals(new Rect(150, 126, 410, 290), GlassUi.dropdownBounds(
+                viewport, new Rect(362, 72, 410, 120), 260, 164, 12, 6, false));
+        assertEquals(new Rect(50, 126, 310, 290), GlassUi.dropdownBounds(
+                viewport, new Rect(50, 72, 98, 120), 260, 164, 12, 6, true));
+        assertEquals(new Rect(150, 428, 410, 592), GlassUi.dropdownBounds(
+                viewport, new Rect(362, 598, 410, 646), 260, 164, 12, 6, false));
+        assertEquals(new Rect(42, 126, 302, 290), GlassUi.dropdownBounds(
+                viewport, new Rect(30, 72, 78, 120), 260, 164, 12, 6, true));
     }
 }

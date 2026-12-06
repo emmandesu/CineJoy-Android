@@ -44,7 +44,7 @@ public class MainActivity extends Activity {
     private static final String HOME="https://cinejoy.pk/";
     private final Handler handler=new Handler(Looper.getMainLooper());
     private final List<WebView> popups=new ArrayList<>();
-    private FrameLayout root,body,fullscreen;
+    private FrameLayout root,body,siteContent,fullscreen;
     private StartupSplash loading;
     private ProgressBar navigationProgress;
     private final StartupGate startup=new StartupGate();
@@ -129,12 +129,13 @@ public class MainActivity extends Activity {
             else v.setPadding(in.getSystemWindowInsetLeft(),in.getSystemWindowInsetTop(),in.getSystemWindowInsetRight(),in.getSystemWindowInsetBottom());
             return in;
         });
+        siteContent=new FrameLayout(this);body.addView(siteContent,new FrameLayout.LayoutParams(-1,-1));
         web=new WebView(this);web.setBackgroundColor(Color.BLACK);web.setOverScrollMode(View.OVER_SCROLL_NEVER);
-        body.addView(web,new FrameLayout.LayoutParams(-1,-1));
+        siteContent.addView(web,new FrameLayout.LayoutParams(-1,-1));
         navigationProgress=new ProgressBar(this,null,android.R.attr.progressBarStyleHorizontal);navigationProgress.setIndeterminate(true);navigationProgress.setIndeterminateTintList(android.content.res.ColorStateList.valueOf(GlassUi.GREEN));navigationProgress.setVisibility(View.GONE);
-        body.addView(navigationProgress,new FrameLayout.LayoutParams(-1,GlassUi.dp(this,2),Gravity.TOP));
+        siteContent.addView(navigationProgress,new FrameLayout.LayoutParams(-1,GlassUi.dp(this,2),Gravity.TOP));
         loading=new StartupSplash(this,()->open(currentUrl),this::toolsMenu);
-        body.addView(loading,new FrameLayout.LayoutParams(-1,-1));
+        siteContent.addView(loading,new FrameLayout.LayoutParams(-1,-1));
         fullscreen=new FrameLayout(this);fullscreen.setBackgroundColor(Color.BLACK);fullscreen.setVisibility(View.GONE);root.addView(fullscreen,new FrameLayout.LayoutParams(-1,-1));
         setContentView(root);body.requestApplyInsets();
     }
@@ -210,7 +211,7 @@ public class MainActivity extends Activity {
             }
             @Override public boolean onRenderProcessGone(WebView v,RenderProcessGoneDetail detail){
                 logs.record("ERROR","renderer",detail.didCrash()?"WebView renderer crashed":"WebView renderer was terminated");bundle.rollbackTrial();
-                handler.removeCallbacksAndMessages(null);body.removeView(v);v.destroy();web=null;recreate();return true;
+                handler.removeCallbacksAndMessages(null);siteContent.removeView(v);v.destroy();web=null;recreate();return true;
             }
         });
         web.setWebChromeClient(new WebChromeClient(){
@@ -351,7 +352,7 @@ public class MainActivity extends Activity {
         View screen=GlassUi.offline(this,title,detail,online(),()->open(currentUrl),downloads::show,()->{
             try{startActivity(new Intent(Build.VERSION.SDK_INT>=29?Settings.Panel.ACTION_INTERNET_CONNECTIVITY:Settings.ACTION_WIRELESS_SETTINGS));}catch(ActivityNotFoundException ignored){}
         },this::toolsMenu,this::about);
-        body.addView(screen,new FrameLayout.LayoutParams(-1,-1));
+        siteContent.addView(screen,new FrameLayout.LayoutParams(-1,-1));
     }
     private final Runnable announceWhenReady = this::showStartupMessages;
 
@@ -389,7 +390,7 @@ public class MainActivity extends Activity {
         scheduleAnnouncement();
     }
     private void sharePage(){startActivity(Intent.createChooser(new Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT,currentUrl),"Share page"));}
-    private void removeError(){View old=body.findViewWithTag("connection-error");if(old!=null)body.removeView(old);}
+    private void removeError(){View old=siteContent.findViewWithTag("connection-error");if(old!=null)siteContent.removeView(old);}
     private void setLive(boolean enabled){liveMode=enabled;getPreferences(MODE_PRIVATE).edit().putBoolean("live",enabled).apply();web.stopLoading();web.clearCache(true);}
     private void showSheet(Dialog sheet){
         if(appSheet!=null&&appSheet.isShowing())appSheet.dismiss();appSheet=sheet;sheet.show();
@@ -420,9 +421,10 @@ public class MainActivity extends Activity {
         toolsPage = new AppToolsPage(this, () -> new AppToolsPage.State(liveMode,
                 getPreferences(MODE_PRIVATE).getBoolean("playerCookies", true),
                 logs.enabled(), appNetwork.status()), this::toolsCommand, this::closeToolsPage);
+        toolsPage.setBackground(GlassBackdrop.pageTint(GlassBackdrop.blurView(siteContent, true)));
         toolsPage.setAlpha(0f);
         body.addView(toolsPage, new FrameLayout.LayoutParams(-1, -1));
-        web.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS);
+        siteContent.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS);
         revealToolsPage(toolsPage);
     }
 
@@ -457,8 +459,9 @@ public class MainActivity extends Activity {
         body.removeView(page);
         toolsPage = null;
         closingToolsPage = false;
-        web.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_AUTO);
-        if (siteBridge != null) web.evaluateJavascript("window.dispatchEvent(new Event('cinejoy-tools-closed'))", null);
+        GlassBackdrop.blurView(siteContent, false);
+        siteContent.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_AUTO);
+        if (siteBridge != null && web != null) web.evaluateJavascript("window.dispatchEvent(new Event('cinejoy-tools-closed'))", null);
         scheduleAnnouncement();
     }
     private DownloadMetadata takeDownloadMetadata(){
@@ -580,7 +583,7 @@ public class MainActivity extends Activity {
         super.onNewIntent(intent);setIntent(intent);
         if(!openDownloadsFromNotification(intent)&&networkReady)handleLinkIntent(intent);
     }
-    @Override protected void onDestroy(){destroyed=true;if(toolsPage!=null)toolsPage.animate().cancel();if(loading!=null)loading.dispose();if(publicResources!=null)publicResources.close();if(subtitleBridge!=null)subtitleBridge.close();if(browserLinks!=null)browserLinks.close();if(announcement!=null)announcement.close();if(appUpdates!=null)appUpdates.close();if(diagnosticUi!=null)diagnosticUi.close();if(appSheet!=null)appSheet.dismiss();handler.removeCallbacksAndMessages(null);if(siteBridge!=null)siteBridge.disconnect();if(downloads!=null)downloads.close();if(connectivity!=null&&networkCallback!=null)connectivity.unregisterNetworkCallback(networkCallback);for(WebView p:new ArrayList<>(popups))destroyPopup(p);if(custom!=null)hideFullscreen();if(web!=null){body.removeView(web);web.destroy();}ServiceWorkerController.getInstance().setServiceWorkerClient(null);super.onDestroy();}
+    @Override protected void onDestroy(){destroyed=true;if(toolsPage!=null)toolsPage.animate().cancel();if(loading!=null)loading.dispose();if(publicResources!=null)publicResources.close();if(subtitleBridge!=null)subtitleBridge.close();if(browserLinks!=null)browserLinks.close();if(announcement!=null)announcement.close();if(appUpdates!=null)appUpdates.close();if(diagnosticUi!=null)diagnosticUi.close();if(appSheet!=null)appSheet.dismiss();handler.removeCallbacksAndMessages(null);if(siteBridge!=null)siteBridge.disconnect();if(downloads!=null)downloads.close();if(connectivity!=null&&networkCallback!=null)connectivity.unregisterNetworkCallback(networkCallback);for(WebView p:new ArrayList<>(popups))destroyPopup(p);if(custom!=null)hideFullscreen();if(web!=null){siteContent.removeView(web);web.destroy();}ServiceWorkerController.getInstance().setServiceWorkerClient(null);super.onDestroy();}
     @Override protected void onActivityResult(int request,int result,Intent data){super.onActivityResult(request,result,data);if(downloads!=null)downloads.activityResult(request,result,data);if(diagnosticUi!=null)diagnosticUi.result(request,result,data);}
     @Override public void onRequestPermissionsResult(int code,String[] permissions,int[] results){super.onRequestPermissionsResult(code,permissions,results);downloads.permissionResult(code,results);}
     private int dp(int value){return Math.round(value*getResources().getDisplayMetrics().density);}

@@ -22,7 +22,7 @@ final class DownloadStorageView extends LinearLayout {
         int horizontal = GlassUi.dp(context, 15);
         int vertical = GlassUi.dp(context, 13);
         setPadding(horizontal, vertical, horizontal, vertical);
-        setBackground(GlassUi.surface(context, 19, false));
+        setBackground(GlassBackdrop.card(context, 19));
 
         LinearLayout heading = GlassUi.row(context);
         heading.addView(GlassUi.label(context, "Storage", 14, GlassUi.WHITE, true),

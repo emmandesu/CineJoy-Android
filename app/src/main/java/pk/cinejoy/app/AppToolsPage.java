@@ -3,7 +3,6 @@ package pk.cinejoy.app;
 import android.content.Context;
 import android.content.res.ColorStateList;
 import android.graphics.Color;
-import android.graphics.drawable.GradientDrawable;
 import android.graphics.drawable.RippleDrawable;
 import android.view.*;
 import android.widget.*;
@@ -26,7 +25,7 @@ final class AppToolsPage extends LinearLayout {
     private static final String[] TITLES={"General","Connection","Diagnostics","About"};
     private static final String[] ICONS={"sliders","wifi","activity","info"};
     AppToolsPage(Context c,Supplier<State> state,IntConsumer command,Runnable close){
-        super(c);this.state=state;this.command=command;setOrientation(VERTICAL);setBackgroundColor(0xFF080808);setClickable(true);setFocusable(true);
+        super(c);this.state=state;this.command=command;setOrientation(VERTICAL);setBackground(GlassBackdrop.pageTint(false));setClickable(true);setFocusable(true);
         if(android.os.Build.VERSION.SDK_INT>=28)setAccessibilityPaneTitle("App tools");
         LinearLayout header=GlassUi.row(c);header.setPadding(dp(10),dp(6),dp(15),dp(4));
         FrameLayout back=new FrameLayout(c);back.setContentDescription("Back to CineJoy");back.setFocusable(true);back.setBackground(ripple());back.setOnClickListener(v->close.run());View arrow=GlassUi.icon(c,"chevron",GlassUi.WHITE);arrow.setRotation(180);back.addView(arrow,new FrameLayout.LayoutParams(dp(24),dp(24),Gravity.CENTER));header.addView(back,new LayoutParams(dp(48),dp(48)));
@@ -96,7 +95,7 @@ final class AppToolsPage extends LinearLayout {
         TextView footer=label("App created by EMFLO · Not affiliated with CineJoy",11,0xFF858585,false);footer.setGravity(Gravity.CENTER);footer.setPadding(dp(10),dp(8),dp(10),dp(8));content.addView(footer);
     }
     private LinearLayout card(String title,String detail){
-        LinearLayout c=GlassUi.column(getContext());c.setPadding(dp(14),dp(13),dp(14),dp(5));GradientDrawable background=new GradientDrawable();background.setColor(0xFF101010);background.setCornerRadius(dp(14));background.setStroke(dp(1),0xFF252525);c.setBackground(background);
+        LinearLayout c=GlassUi.column(getContext());c.setPadding(dp(14),dp(13),dp(14),dp(5));c.setBackground(GlassBackdrop.card(getContext(), 14));
         c.addView(label(title,16,0xFFF0F0F0,true));GlassUi.gap(c,4);TextView sub=label(detail,12,0xFFA7A7A7,false);sub.setLineSpacing(dp(2),1);c.addView(sub);GlassUi.gap(c,5);LayoutParams p=new LayoutParams(-1,-2);p.bottomMargin=dp(10);content.addView(c,p);return c;
     }
     private void row(LinearLayout card,String glyph,String title,String detail,int id){

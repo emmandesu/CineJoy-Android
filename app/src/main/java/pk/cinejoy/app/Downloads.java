@@ -50,7 +50,7 @@ final class Downloads {
     private final ExecutorService libraryWorker=Executors.newSingleThreadExecutor();
     private Dialog dialog;
     private LibraryPage libraryPage;
-    private PopupWindow filesMenu;
+    private Dialog filesMenu;
     private DownloadMetadata pageMovie;
     private Dialog playbackChoice;
     private Dialog linkDialog;
@@ -497,8 +497,7 @@ final class Downloads {
         if (closed || (dialog != null && dialog.isShowing())) return;
         pageMovie = movie;
         LinearLayout page = GlassUi.column(activity);
-        page.setBackground(GlassUi.backdrop());
-        Dialog screen = GlassUi.fullPage(activity, page);
+        Dialog screen = GlassUi.translucentPage(activity, page);
         dialog = screen;
         View menuButton = GlassUi.iconButton(activity, "menu", "Files on this device", () -> {});
         menuButton.setOnClickListener(anchor -> showFilesMenu(anchor, screen));
@@ -536,33 +535,38 @@ final class Downloads {
         LinearLayout entries = GlassUi.column(activity);
         int pad = GlassUi.dp(activity, 10);
         entries.setPadding(pad, pad, pad, pad);
-        int available = activity.getResources().getDisplayMetrics().widthPixels - GlassUi.dp(activity, 40);
-        PopupWindow menu = new PopupWindow(entries, Math.min(GlassUi.dp(activity, 290), available), -2, true);
-        filesMenu = menu;
-        menu.setBackgroundDrawable(GlassUi.surface(activity, 17, false));
-        menu.setElevation(GlassUi.dp(activity, 10));
-        menu.setOutsideTouchable(true);
-        menu.setOnDismissListener(() -> {
-            if (filesMenu == menu) filesMenu = null;
-        });
-        menuAction(entries, menu, "download", "Open downloaded file", this::browseFile);
-        menuAction(entries, menu, "external", "Open system downloads", () -> {
+        menuAction(entries, "download", "Open downloaded file", this::browseFile);
+        menuAction(entries, "external", "Open system downloads", () -> {
             screen.dismiss();
             try { activity.startActivity(new Intent(DownloadManager.ACTION_VIEW_DOWNLOADS)); }
             catch (ActivityNotFoundException ignored) { }
         });
-        menuAction(entries, menu, "sliders", "Download notifications", () -> {
+        menuAction(entries, "sliders", "Download notifications", () -> {
             try {
                 activity.startActivity(new Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS)
                         .putExtra(Settings.EXTRA_APP_PACKAGE, activity.getPackageName()));
             } catch (ActivityNotFoundException ignored) { }
         });
-        menu.showAsDropDown(anchor, 0, GlassUi.dp(activity, 8), Gravity.END);
+        Dialog menu = GlassUi.dropdown(activity, anchor, entries, 290);
+        filesMenu = menu;
+        View.OnLayoutChangeListener repositioned = (view, left, top, right, bottom, oldLeft,
+                oldTop, oldRight, oldBottom) -> {
+            if (left != oldLeft || top != oldTop || right != oldRight || bottom != oldBottom) {
+                menu.dismiss();
+            }
+        };
+        View decor = screen.getWindow().getDecorView();
+        decor.addOnLayoutChangeListener(repositioned);
+        menu.setOnDismissListener(ignored -> {
+            decor.removeOnLayoutChangeListener(repositioned);
+            if (filesMenu == menu) filesMenu = null;
+        });
+        menu.show();
     }
 
-    private void menuAction(LinearLayout entries, PopupWindow menu, String icon, String title, Runnable action) {
+    private void menuAction(LinearLayout entries, String icon, String title, Runnable action) {
         entries.addView(GlassUi.menuItem(activity, icon, title, false, () -> {
-            menu.dismiss();
+            if (filesMenu != null) filesMenu.dismiss();
             action.run();
         }), new LinearLayout.LayoutParams(-1, -2));
     }
@@ -738,7 +742,7 @@ final class Downloads {
         LinearLayout card = GlassUi.column(activity);
         card.setPadding(GlassUi.dp(activity, 12), GlassUi.dp(activity, 10),
                 GlassUi.dp(activity, 12), GlassUi.dp(activity, 10));
-        card.setBackground(GlassUi.surface(activity, 16, false));
+        card.setBackground(GlassBackdrop.card(activity, 16));
         return card;
     }
 
@@ -819,7 +823,7 @@ final class Downloads {
                 new LinearLayout.LayoutParams(GlassUi.dp(activity, 18), GlassUi.dp(activity, 18)));
         card.addView(row, new LinearLayout.LayoutParams(-1, -2));
         card.setMinimumHeight(GlassUi.dp(activity, 64));
-        GlassUi.tappable(card, 23, false);
+        GlassUi.tappable(card, 23, GlassBackdrop.card(activity, 23));
         card.setFocusable(true);
         DownloadSwipeRow swipe = new DownloadSwipeRow(activity, card, () -> requestRemoval(entry), reveal);
         savedActions(card, entry, () -> {
@@ -1191,5 +1195,5 @@ final class Downloads {
         if (bytes < 1073741824L) return String.format(Locale.US, "%.1f MB", bytes / 1048576.0);
         return String.format(Locale.US, "%.2f GB", bytes / 1073741824.0);
     }
-    void close(){closed=true;handler.removeCallbacksAndMessages(null);worker.shutdownNow();libraryWorker.shutdownNow();artwork.dispatcher().cancelAll();artwork.connectionPool().evictAll();if(cancelDialog!=null)cancelDialog.dismiss();if(deleteDialog!=null)deleteDialog.dismiss();if(linkDialog!=null)linkDialog.dismiss();if(playbackChoice!=null)playbackChoice.dismiss();if(dialog!=null)dialog.dismiss();for(Dialog p:new ArrayList<>(providers))p.dismiss();}
+    void close(){closed=true;handler.removeCallbacksAndMessages(null);worker.shutdownNow();libraryWorker.shutdownNow();artwork.dispatcher().cancelAll();artwork.connectionPool().evictAll();if(cancelDialog!=null)cancelDialog.dismiss();if(deleteDialog!=null)deleteDialog.dismiss();if(linkDialog!=null)linkDialog.dismiss();if(filesMenu!=null)filesMenu.dismiss();if(playbackChoice!=null)playbackChoice.dismiss();if(dialog!=null)dialog.dismiss();for(Dialog p:new ArrayList<>(providers))p.dismiss();}
 }
