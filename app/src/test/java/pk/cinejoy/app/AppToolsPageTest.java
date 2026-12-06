@@ -28,6 +28,14 @@ public class AppToolsPageTest {
     @Test public void closeReturnsToWebsiteAndNoFloatingMenuPreference(){description(page,"Back to CineJoy").performClick();assertTrue(closed);assertEquals(-1,command);for(int i=0;i<4;i++){page.select(i);assertNull(text(page,"Floating menu"));assertNull(text(page,"PiP"));}}
     @Test public void cookieSwitchReflectsStateAndSendsOneCommand(){page.select(1);Switch control=(Switch)description(page,"Allow player cookies");assertTrue(control.isChecked());assertEquals(-1,command);control.performClick();assertEquals(7,command);}
     @Test public void refreshPreservesSelectedTab(){page.select(2);page.refresh();assertEquals(2,page.selectedTab());assertNotNull(text(page,"Debug logs"));}
+    @Test public void unchangedStateKeepsTheFocusedControlsInPlace() {
+        page.select(1);
+        View control = description(page, "Allow player cookies");
+        page.refresh();
+        page.select(1);
+        assertNotNull(control);
+        assertSame(control, description(page, "Allow player cookies"));
+    }
     @Test public void layoutFitsSmallAndLandscapeScreensWithLargeText()throws Exception{
         for(float font:new float[]{1,1.5f,2}){RuntimeEnvironment.setFontScale(font);page=new AppToolsPage(a,()->new AppToolsPage.State(false,true,false,"AdGuard DNS over HTTPS"),n->{},()->{});a.setContentView(page);for(int[] size:new int[][]{{320,568},{393,780},{780,360}}){for(int tab=0;tab<4;tab++){page.select(tab);layout(size[0],size[1]);checkText(page);}}}
     }

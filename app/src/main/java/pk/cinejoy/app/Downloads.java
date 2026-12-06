@@ -1,6 +1,7 @@
 package pk.cinejoy.app;
 
 import android.Manifest;
+import android.animation.ValueAnimator;
 import android.app.*;
 import android.content.*;
 import android.content.pm.PackageManager;
@@ -573,7 +574,7 @@ final class Downloads {
         final LinearLayout transfers = GlassUi.column(activity);
         final Runnable refresh = this::load;
         List<DownloadLibrary.Entry> savedEntries;
-        List<DownloadLibrary.Entry> transferEntries;
+        final List<TransferRow> transferRows = new ArrayList<>();
         DownloadSwipeRow revealedRow;
         boolean grid = library.posterGrid();
         int gridColumns;
@@ -631,16 +632,34 @@ final class Downloads {
                 savedEntries = completed;
                 showSaved();
             }
-            if (!pending.equals(transferEntries)) {
-                transferEntries = pending;
-                transfers.removeAllViews();
-                if (!pending.isEmpty()) {
-                    GlassUi.gap(transfers, 8);
-                    section(transfers, "Transfers");
-                    for (DownloadLibrary.Entry entry : pending) transferRow(transfers, entry);
+            showTransfers(pending);
+            schedule(transferring ? 1500 : 4000);
+        }
+
+        private void showTransfers(List<DownloadLibrary.Entry> pending) {
+            if (pending.size() == transferRows.size()) {
+                boolean sameRows = true;
+                for (int i = 0; i < pending.size(); i++) {
+                    if (!transferRows.get(i).entry.sameDetails(pending.get(i))) {
+                        sameRows = false;
+                        break;
+                    }
+                }
+                if (sameRows) {
+                    for (int i = 0; i < pending.size(); i++) {
+                        transferRows.get(i).updateProgress(pending.get(i));
+                    }
+                    return;
                 }
             }
-            schedule(transferring ? 1500 : 4000);
+
+            transfers.removeAllViews();
+            transferRows.clear();
+            if (!pending.isEmpty()) {
+                GlassUi.gap(transfers, 8);
+                section(transfers, "Transfers");
+                for (DownloadLibrary.Entry entry : pending) transferRows.add(new TransferRow(transfers, entry));
+            }
         }
 
         private void schedule(long delay) {
@@ -742,6 +761,10 @@ final class Downloads {
     }
 
     private LinearLayout mediaHeader(DownloadLibrary.Entry entry, String detail, int lines) {
+        return mediaHeader(entry, GlassUi.label(activity, detail, 13, GlassUi.MUTED, false), lines);
+    }
+
+    private LinearLayout mediaHeader(DownloadLibrary.Entry entry, TextView detail, int lines) {
         LinearLayout row = GlassUi.row(activity);
         if (entry.cover != null) {
             ImageView cover = new ImageView(activity);
@@ -758,8 +781,7 @@ final class Downloads {
         words.addView(GlassUi.label(activity, entry.title, 16, GlassUi.WHITE, true));
         GlassUi.gap(words, 5);
         LinearLayout facts = GlassUi.row(activity);
-        facts.addView(GlassUi.label(activity, detail, 13, GlassUi.MUTED, false),
-                new LinearLayout.LayoutParams(0, -2, 1));
+        facts.addView(detail, new LinearLayout.LayoutParams(0, -2, 1));
         if (!entry.quality().isEmpty()) {
             LinearLayout.LayoutParams quality = new LinearLayout.LayoutParams(-2, -2);
             quality.leftMargin = GlassUi.dp(activity, 7);
@@ -882,47 +904,67 @@ final class Downloads {
         });
     }
 
-    private void transferRow(LinearLayout list, DownloadLibrary.Entry entry) {
-        if (log.enabled() && !Objects.equals(loggedStates.put(entry.id, entry.status), entry.status)) {
-            log.record(entry.failed() ? "ERROR" : "INFO", "download-state",
-                    "id " + entry.id + " · status " + entry.status + " · reason " + entry.reason);
+    private final class TransferRow {
+        final DownloadLibrary.Entry entry;
+        final TextView details = GlassUi.label(activity, "", 13, GlassUi.MUTED, false);
+        final ProgressBar bar;
+        long bytes = Long.MIN_VALUE;
+        long total = Long.MIN_VALUE;
+
+        TransferRow(LinearLayout list, DownloadLibrary.Entry entry) {
+            this.entry = entry;
+            if (log.enabled() && !Objects.equals(loggedStates.put(entry.id, entry.status), entry.status)) {
+                log.record(entry.failed() ? "ERROR" : "INFO", "download-state",
+                        "id " + entry.id + " · status " + entry.status + " · reason " + entry.reason);
+            }
+            LinearLayout card = card(list);
+            card.addView(mediaHeader(entry, details, 3), new LinearLayout.LayoutParams(-1, -2));
+            bar = entry.failed() ? null : new ProgressBar(activity, null, android.R.attr.progressBarStyleHorizontal);
+            if (bar != null) {
+                bar.setProgressTintList(android.content.res.ColorStateList.valueOf(GlassUi.GREEN));
+                bar.setIndeterminateTintList(android.content.res.ColorStateList.valueOf(GlassUi.GREEN));
+                card.addView(bar, new LinearLayout.LayoutParams(-1, GlassUi.dp(activity, 18)));
+            }
+            updateProgress(entry);
+            GlassUi.gap(card, 8);
+            if (entry.id < 0 && entry.reason == ManagedDownloads.CANCELLING) return;
+            String page = entry.movie == null ? null : entry.movie.pageUrl();
+            if (entry.id < 0 && (entry.status == DownloadManager.STATUS_RUNNING || entry.status == DownloadManager.STATUS_PENDING)) {
+                transferAction(card, "pause", "Pause download", () -> managed.pause(entry.id));
+            } else if (entry.id < 0 && entry.status == DownloadManager.STATUS_PAUSED) {
+                transferAction(card, "play", "Resume download", () -> resume(entry.id, false));
+            } else if (entry.failed() && DownloadTransfer.expiredLink(entry.reason) && page != null) {
+                transferAction(card, "external", "Get a fresh link", () -> {
+                    relinkId = entry.id;
+                    openDownloadPage(page);
+                });
+            } else if (entry.failed() && entry.reason != DownloadManager.ERROR_INSUFFICIENT_SPACE) {
+                transferAction(card, "reload", "Restart download", () -> retry(entry, page));
+            }
+            card.addView(GlassUi.pillAction(activity, "close", entry.failed() && entry.id > 0 ? "Remove from list" : "Cancel download",
+                    false, () -> {
+                        if (entry.failed() && entry.id > 0) library.hideFailure(entry.id);
+                        else confirmCancel(entry);
+                    }), new LinearLayout.LayoutParams(-1, -2));
         }
-        LinearLayout card = card(list);
-        String state = DownloadTransfer.status(entry.status, entry.reason);
-        int percent = DownloadPolicy.percent(entry.bytes, entry.size);
-        String progress = size(entry.bytes) + (entry.size > 0 ? " / " + size(entry.size) : "");
-        if (percent >= 0 && !entry.failed()) progress += " · " + percent + "%";
-        String duration = entry.durationMs > 0 ? runtime(entry) + "\n" : "";
-        card.addView(mediaHeader(entry, duration + state + " · " + progress, 3),
-                new LinearLayout.LayoutParams(-1, -2));
-        if (!entry.failed()) {
-            ProgressBar bar = new ProgressBar(activity, null, android.R.attr.progressBarStyleHorizontal);
-            bar.setIndeterminate(percent < 0);
-            bar.setProgress(Math.max(0, percent));
-            bar.setProgressTintList(android.content.res.ColorStateList.valueOf(GlassUi.GREEN));
-            bar.setIndeterminateTintList(android.content.res.ColorStateList.valueOf(GlassUi.GREEN));
-            card.addView(bar, new LinearLayout.LayoutParams(-1, GlassUi.dp(activity, 18)));
+
+        void updateProgress(DownloadLibrary.Entry snapshot) {
+            if (bytes == snapshot.bytes && total == snapshot.size) return;
+            boolean animate = bytes != Long.MIN_VALUE && ValueAnimator.areAnimatorsEnabled();
+            bytes = snapshot.bytes;
+            total = snapshot.size;
+            int percent = DownloadPolicy.percent(bytes, total);
+            String progress = size(bytes) + (total > 0 ? " / " + size(total) : "");
+            if (percent >= 0 && !entry.failed()) progress += " · " + percent + "%";
+            String duration = entry.durationMs > 0 ? runtime(entry) + "\n" : "";
+            String state = DownloadTransfer.status(entry.status, entry.reason);
+            String description = duration + state + " · " + progress;
+            if (!TextUtils.equals(details.getText(), description)) details.setText(description);
+            if (bar != null) {
+                bar.setIndeterminate(percent < 0);
+                bar.setProgress(Math.max(0, percent), animate);
+            }
         }
-        GlassUi.gap(card, 8);
-        if (entry.id < 0 && entry.reason == ManagedDownloads.CANCELLING) return;
-        String page = entry.movie == null ? null : entry.movie.pageUrl();
-        if (entry.id < 0 && (entry.status == DownloadManager.STATUS_RUNNING || entry.status == DownloadManager.STATUS_PENDING)) {
-            transferAction(card, "pause", "Pause download", () -> managed.pause(entry.id));
-        } else if (entry.id < 0 && entry.status == DownloadManager.STATUS_PAUSED) {
-            transferAction(card, "play", "Resume download", () -> resume(entry.id, false));
-        } else if (entry.failed() && DownloadTransfer.expiredLink(entry.reason) && page != null) {
-            transferAction(card, "external", "Get a fresh link", () -> {
-                relinkId = entry.id;
-                openDownloadPage(page);
-            });
-        } else if (entry.failed() && entry.reason != DownloadManager.ERROR_INSUFFICIENT_SPACE) {
-            transferAction(card, "reload", "Restart download", () -> retry(entry, page));
-        }
-        card.addView(GlassUi.pillAction(activity, "close", entry.failed() && entry.id > 0 ? "Remove from list" : "Cancel download",
-                false, () -> {
-                    if (entry.failed() && entry.id > 0) library.hideFailure(entry.id);
-                    else confirmCancel(entry);
-                }), new LinearLayout.LayoutParams(-1, -2));
     }
 
     private void transferAction(LinearLayout card, String icon, String label, Runnable action) {

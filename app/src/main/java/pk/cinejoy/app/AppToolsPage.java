@@ -7,6 +7,7 @@ import android.graphics.drawable.GradientDrawable;
 import android.graphics.drawable.RippleDrawable;
 import android.view.*;
 import android.widget.*;
+import java.util.Objects;
 import java.util.function.IntConsumer;
 import java.util.function.Supplier;
 
@@ -20,7 +21,8 @@ final class AppToolsPage extends LinearLayout {
     private final Supplier<State> state;
     private final LinearLayout content,tabs;
     private final ScrollView scroll;
-    private int selected;
+    private int selected = -1;
+    private State rendered;
     private static final String[] TITLES={"General","Connection","Diagnostics","About"};
     private static final String[] ICONS={"sliders","wifi","activity","info"};
     AppToolsPage(Context c,Supplier<State> state,IntConsumer command,Runnable close){
@@ -41,12 +43,32 @@ final class AppToolsPage extends LinearLayout {
     private int dp(float n){return GlassUi.dp(getContext(),n);}
     private TextView label(String value,int size,int color,boolean bold){return GlassUi.label(getContext(),value,size,color,bold);}
     private android.graphics.drawable.Drawable ripple(){return new RippleDrawable(ColorStateList.valueOf(0x18FFFFFF),null,null);}
-    void select(int index){selected=index;refresh();scroll.post(()->scroll.scrollTo(0,0));}
+    void select(int index) {
+        if (selected == index) return;
+        selected = index;
+        for (int i = 0; i < tabs.getChildCount(); i++) {
+            LinearLayout tab = (LinearLayout) tabs.getChildAt(i);
+            boolean current = i == selected;
+            tab.setSelected(current);
+            tab.getChildAt(0).setAlpha(current ? 1f : .55f);
+            tab.getChildAt(tab.getChildCount() - 1).setVisibility(current ? VISIBLE : INVISIBLE);
+        }
+        render(state.get());
+        scroll.scrollTo(0, 0);
+    }
+
     int selectedTab(){return selected;}
-    void refresh(){
-        int y=scroll.getScrollY();content.removeAllViews();
-        for(int i=0;i<tabs.getChildCount();i++){LinearLayout tab=(LinearLayout)tabs.getChildAt(i);tab.setSelected(i==selected);tab.getChildAt(0).setAlpha(i==selected?1:.55f);tab.getChildAt(tab.getChildCount()-1).setVisibility(i==selected?VISIBLE:INVISIBLE);}
-        State s=state.get();
+
+    void refresh() {
+        State current = state.get();
+        if (rendered != null && rendered.live == current.live && rendered.cookies == current.cookies
+                && rendered.debug == current.debug && Objects.equals(rendered.dns, current.dns)) return;
+        render(current);
+    }
+
+    private void render(State s) {
+        rendered = s;
+        content.removeAllViews();
         switch(selected){
             case 0:{
                 LinearLayout card=card("General","Everyday tools for your CineJoy app.");
@@ -71,7 +93,7 @@ final class AppToolsPage extends LinearLayout {
                 row(card,"check","What’s new","Features and fixes in this release",14);row(card,"info","Credits & disclaimer","App authorship, third-party content and licenses",6);row(card,"power","Close app","Close this CineJoy app",10);break;
             }
         }
-        TextView footer=label("App created by EMFLO · Not affiliated with CineJoy",11,0xFF858585,false);footer.setGravity(Gravity.CENTER);footer.setPadding(dp(10),dp(8),dp(10),dp(8));content.addView(footer);scroll.post(()->scroll.scrollTo(0,y));
+        TextView footer=label("App created by EMFLO · Not affiliated with CineJoy",11,0xFF858585,false);footer.setGravity(Gravity.CENTER);footer.setPadding(dp(10),dp(8),dp(10),dp(8));content.addView(footer);
     }
     private LinearLayout card(String title,String detail){
         LinearLayout c=GlassUi.column(getContext());c.setPadding(dp(14),dp(13),dp(14),dp(5));GradientDrawable background=new GradientDrawable();background.setColor(0xFF101010);background.setCornerRadius(dp(14));background.setStroke(dp(1),0xFF252525);c.setBackground(background);

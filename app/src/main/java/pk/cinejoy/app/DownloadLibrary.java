@@ -106,9 +106,13 @@ final class DownloadLibrary {
         @Override public boolean equals(Object other) {
             if (!(other instanceof Entry)) return false;
             Entry entry = (Entry) other;
+            return bytes == entry.bytes && size == entry.size && sameDetails(entry);
+        }
+
+        boolean sameDetails(Entry entry) {
             return id == entry.id && status == entry.status && reason == entry.reason
-                    && bytes == entry.bytes && size == entry.size && durationMs == entry.durationMs
-                    && title.equals(entry.title) && Objects.equals(mime, entry.mime)
+                    && durationMs == entry.durationMs && title.equals(entry.title)
+                    && Objects.equals(filename, entry.filename) && Objects.equals(mime, entry.mime)
                     && media == entry.media && width == entry.width && height == entry.height
                     && Objects.equals(movie == null ? null : movie.json(),
                             entry.movie == null ? null : entry.movie.json())

@@ -79,16 +79,15 @@ final class GlassUi {
         item.setOnClickListener(view -> action.run());
         return item;
     }
-    static Dialog fullPage(Activity activity, View content){
-        Dialog dialog=new Dialog(activity,R.style.Theme_CineJoy_GlassDialog);
+    static Dialog fullPage(Activity activity, View content) {
+        Dialog dialog = new Dialog(activity, R.style.Theme_CineJoy_GlassDialog);
         dialog.requestWindowFeature(Window.FEATURE_NO_TITLE);
         dialog.setContentView(content);
-        dialog.setOnShowListener(ignored->{
-            Window window=dialog.getWindow();
-            window.setBackgroundDrawable(backdrop());
-            window.clearFlags(WindowManager.LayoutParams.FLAG_DIM_BEHIND);
-            window.setLayout(-1,-1);
-        });
+        Window window = dialog.getWindow();
+        window.setBackgroundDrawable(backdrop());
+        window.clearFlags(WindowManager.LayoutParams.FLAG_DIM_BEHIND);
+        window.setLayout(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT);
+        window.setWindowAnimations(R.style.CineJoyPageMotion);
         return dialog;
     }
     static LinearLayout pageHeader(Context c,String title,String icon,Runnable close){
@@ -181,19 +180,20 @@ final class GlassUi {
         panel.addView(scroll, new LinearLayout.LayoutParams(-1, -2));
         dialog.setContentView(panel);
         dialog.setCanceledOnTouchOutside(true);
-        dialog.setOnShowListener(ignored -> {
-            Window window = dialog.getWindow();
-            int available = activity.getResources().getDisplayMetrics().widthPixels - dp(activity, 24);
-            window.setBackgroundDrawable(surface(activity, 16, false));
-            window.setLayout(Math.min(available, dp(activity, 350)), -2);
-            window.setGravity(Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL);
-            WindowManager.LayoutParams params = window.getAttributes();
-            params.dimAmount = .42f;
-            params.y = dp(activity, 8);
-            window.setAttributes(params);
-            window.addFlags(WindowManager.LayoutParams.FLAG_DIM_BEHIND);
-        });
-        dialog.getWindow().getDecorView().setTag(content);
+        // WindowManager needs the final bounds before attaching the first frame.
+        Window window = dialog.getWindow();
+        int available = activity.getResources().getDisplayMetrics().widthPixels - dp(activity, 24);
+        window.setBackgroundDrawable(surface(activity, 16, false));
+        WindowManager.LayoutParams params = window.getAttributes();
+        params.width = Math.min(available, dp(activity, 350));
+        params.height = ViewGroup.LayoutParams.WRAP_CONTENT;
+        params.gravity = Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL;
+        params.dimAmount = .42f;
+        params.y = dp(activity, 8);
+        window.setAttributes(params);
+        window.addFlags(WindowManager.LayoutParams.FLAG_DIM_BEHIND);
+        window.setWindowAnimations(R.style.CineJoySheetMotion);
+        window.getDecorView().setTag(content);
         return dialog;
     }
     static LinearLayout content(Dialog dialog){return (LinearLayout)dialog.getWindow().getDecorView().getTag();}

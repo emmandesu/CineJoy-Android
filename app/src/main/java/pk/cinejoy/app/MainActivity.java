@@ -30,6 +30,7 @@ public class MainActivity extends Activity {
     private SubtitleBridge subtitleBridge;
     private DiagnosticsUi diagnosticUi;
     private AppToolsPage toolsPage;
+    private boolean closingToolsPage;
     private ReleaseAnnouncement announcement;
     private AppUpdateUi appUpdates;
     private boolean updatePromptShown;
@@ -403,16 +404,61 @@ public class MainActivity extends Activity {
                 ()->new LicenseCredits(this,this::showSheet,this::about).show()),new LinearLayout.LayoutParams(-1,-2));
         showSheet(sheet);
     }
-    private void toolsMenu(){
-        if(destroyed)return;
-        if(toolsPage!=null){toolsPage.bringToFront();return;}
-        if(announcement!=null)announcement.dismissForPlayback();
-        toolsPage=new AppToolsPage(this,()->new AppToolsPage.State(liveMode,getPreferences(MODE_PRIVATE).getBoolean("playerCookies",true),logs.enabled(),appNetwork.status()),this::toolsCommand,this::closeToolsPage);
-        body.addView(toolsPage,new FrameLayout.LayoutParams(-1,-1));web.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS);
+    private void toolsMenu() {
+        if (destroyed) return;
+        if (toolsPage != null) {
+            toolsPage.bringToFront();
+            if (closingToolsPage) {
+                closingToolsPage = false;
+                toolsPage.animate().cancel();
+                toolsPage.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_AUTO);
+                revealToolsPage(toolsPage);
+            }
+            return;
+        }
+        if (announcement != null) announcement.dismissForPlayback();
+        toolsPage = new AppToolsPage(this, () -> new AppToolsPage.State(liveMode,
+                getPreferences(MODE_PRIVATE).getBoolean("playerCookies", true),
+                logs.enabled(), appNetwork.status()), this::toolsCommand, this::closeToolsPage);
+        toolsPage.setAlpha(0f);
+        body.addView(toolsPage, new FrameLayout.LayoutParams(-1, -1));
+        web.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS);
+        revealToolsPage(toolsPage);
     }
-    private void closeToolsPage(){
-        if(toolsPage==null)return;body.removeView(toolsPage);toolsPage=null;web.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_AUTO);
-        if(siteBridge!=null)web.evaluateJavascript("window.dispatchEvent(new Event('cinejoy-tools-closed'))",null);
+
+    private void revealToolsPage(AppToolsPage page) {
+        if (!android.animation.ValueAnimator.areAnimatorsEnabled()) {
+            page.setAlpha(1f);
+            return;
+        }
+        page.animate().alpha(1f).setDuration(180)
+                .setInterpolator(android.view.animation.AnimationUtils.loadInterpolator(this,
+                        android.R.interpolator.fast_out_slow_in)).withLayer().start();
+    }
+
+    private void closeToolsPage() {
+        AppToolsPage page = toolsPage;
+        if (page == null || closingToolsPage) return;
+        closingToolsPage = true;
+        page.animate().cancel();
+        page.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS);
+        if (!android.animation.ValueAnimator.areAnimatorsEnabled() || !hasWindowFocus()) {
+            removeToolsPage(page);
+            return;
+        }
+        page.animate().alpha(0f).setDuration(140)
+                .setInterpolator(android.view.animation.AnimationUtils.loadInterpolator(this,
+                        android.R.interpolator.fast_out_linear_in)).withLayer()
+                .withEndAction(() -> removeToolsPage(page)).start();
+    }
+
+    private void removeToolsPage(AppToolsPage page) {
+        if (toolsPage != page || !closingToolsPage || destroyed) return;
+        body.removeView(page);
+        toolsPage = null;
+        closingToolsPage = false;
+        web.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_AUTO);
+        if (siteBridge != null) web.evaluateJavascript("window.dispatchEvent(new Event('cinejoy-tools-closed'))", null);
         scheduleAnnouncement();
     }
     private DownloadMetadata takeDownloadMetadata(){
@@ -422,6 +468,7 @@ public class MainActivity extends Activity {
         return movie;
     }
     private void toolsCommand(int i){
+        if (closingToolsPage) return;
         switch(i){
             case 1:networkSettings();break;
             case 2:open(currentUrl);break;
@@ -533,7 +580,7 @@ public class MainActivity extends Activity {
         super.onNewIntent(intent);setIntent(intent);
         if(!openDownloadsFromNotification(intent)&&networkReady)handleLinkIntent(intent);
     }
-    @Override protected void onDestroy(){destroyed=true;if(loading!=null)loading.dispose();if(publicResources!=null)publicResources.close();if(subtitleBridge!=null)subtitleBridge.close();if(browserLinks!=null)browserLinks.close();if(announcement!=null)announcement.close();if(appUpdates!=null)appUpdates.close();if(diagnosticUi!=null)diagnosticUi.close();if(appSheet!=null)appSheet.dismiss();handler.removeCallbacksAndMessages(null);if(siteBridge!=null)siteBridge.disconnect();if(downloads!=null)downloads.close();if(connectivity!=null&&networkCallback!=null)connectivity.unregisterNetworkCallback(networkCallback);for(WebView p:new ArrayList<>(popups))destroyPopup(p);if(custom!=null)hideFullscreen();if(web!=null){body.removeView(web);web.destroy();}ServiceWorkerController.getInstance().setServiceWorkerClient(null);super.onDestroy();}
+    @Override protected void onDestroy(){destroyed=true;if(toolsPage!=null)toolsPage.animate().cancel();if(loading!=null)loading.dispose();if(publicResources!=null)publicResources.close();if(subtitleBridge!=null)subtitleBridge.close();if(browserLinks!=null)browserLinks.close();if(announcement!=null)announcement.close();if(appUpdates!=null)appUpdates.close();if(diagnosticUi!=null)diagnosticUi.close();if(appSheet!=null)appSheet.dismiss();handler.removeCallbacksAndMessages(null);if(siteBridge!=null)siteBridge.disconnect();if(downloads!=null)downloads.close();if(connectivity!=null&&networkCallback!=null)connectivity.unregisterNetworkCallback(networkCallback);for(WebView p:new ArrayList<>(popups))destroyPopup(p);if(custom!=null)hideFullscreen();if(web!=null){body.removeView(web);web.destroy();}ServiceWorkerController.getInstance().setServiceWorkerClient(null);super.onDestroy();}
     @Override protected void onActivityResult(int request,int result,Intent data){super.onActivityResult(request,result,data);if(downloads!=null)downloads.activityResult(request,result,data);if(diagnosticUi!=null)diagnosticUi.result(request,result,data);}
     @Override public void onRequestPermissionsResult(int code,String[] permissions,int[] results){super.onRequestPermissionsResult(code,permissions,results);downloads.permissionResult(code,results);}
     private int dp(int value){return Math.round(value*getResources().getDisplayMetrics().density);}
