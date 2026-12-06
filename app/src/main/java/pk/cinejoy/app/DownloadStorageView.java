@@ -19,8 +19,8 @@ final class DownloadStorageView extends LinearLayout {
     DownloadStorageView(Context context) {
         super(context);
         setOrientation(VERTICAL);
-        int horizontal = GlassUi.dp(context, 15);
-        int vertical = GlassUi.dp(context, 13);
+        int horizontal = GlassUi.dp(context, 14);
+        int vertical = GlassUi.dp(context, 11);
         setPadding(horizontal, vertical, horizontal, vertical);
         setBackground(GlassBackdrop.card(context, 19));
 
@@ -49,18 +49,18 @@ final class DownloadStorageView extends LinearLayout {
                     float cineJoyWidth = getWidth() * ((float) storage.cineJoy / storage.total);
                     paint.setColor(OTHER_USED);
                     canvas.drawRect(0, 0, usedWidth, getHeight(), paint);
-                    paint.setColor(GlassUi.GREEN);
+                    paint.setColor(GlassUi.WHITE);
                     canvas.drawRect(0, 0, cineJoyWidth, getHeight(), paint);
                 }
                 canvas.restore();
             }
         };
         bar.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
-        addView(bar, new LayoutParams(-1, GlassUi.dp(context, 8)));
-        GlassUi.gap(this, 10);
+        addView(bar, new LayoutParams(-1, GlassUi.dp(context, 6)));
+        GlassUi.gap(this, 8);
         LinearLayout legend = GlassUi.row(context);
         cineJoy = GlassUi.label(context, "CineJoy", 12, GlassUi.MUTED, false);
-        legend.addView(key(context, GlassUi.GREEN, cineJoy), new LayoutParams(0, -2, 1));
+        legend.addView(key(context, GlassUi.WHITE, cineJoy), new LayoutParams(0, -2, 1));
         legend.addView(key(context, OTHER_USED, GlassUi.label(context, "Other used", 12, GlassUi.MUTED, false)));
         addView(legend);
     }

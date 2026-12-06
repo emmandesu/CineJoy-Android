@@ -2,15 +2,20 @@ package pk.cinejoy.app;
 
 import android.app.Activity;
 import android.app.Dialog;
+import android.graphics.Bitmap;
+import android.graphics.Canvas;
 import android.graphics.Rect;
 import android.view.Gravity;
+import android.view.View;
 import android.view.ViewGroup;
 import android.view.WindowManager;
+import android.widget.ProgressBar;
 import org.junit.Test;
 import org.junit.runner.RunWith;
 import org.robolectric.Robolectric;
 import org.robolectric.RobolectricTestRunner;
 import org.robolectric.annotation.Config;
+import org.robolectric.annotation.GraphicsMode;
 
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
@@ -67,6 +72,23 @@ public class NativeDialogTest {
         assertTrue((params.flags & WindowManager.LayoutParams.FLAG_BLUR_BEHIND) != 0);
         assertEquals(GlassUi.dp(activity, 12), params.getBlurBehindRadius());
         assertEquals(Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL, params.gravity);
+    }
+
+    @Test @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    public void downloadProgressDrawsWhiteOnlyAcrossTheCompletedPortion() {
+        Activity activity = Robolectric.buildActivity(Activity.class).setup().get();
+        int track = 0xFF36363A;
+        ProgressBar bar = Downloads.whiteProgress(activity, track);
+        bar.setProgress(25);
+        bar.measure(View.MeasureSpec.makeMeasureSpec(200, View.MeasureSpec.EXACTLY),
+                View.MeasureSpec.makeMeasureSpec(8, View.MeasureSpec.EXACTLY));
+        bar.layout(0, 0, 200, 8);
+        Bitmap preview = Bitmap.createBitmap(200, 8, Bitmap.Config.ARGB_8888);
+        bar.draw(new Canvas(preview));
+
+        assertEquals(GlassUi.WHITE, preview.getPixel(25, 4));
+        assertEquals(track, preview.getPixel(100, 4));
+        preview.recycle();
     }
 
     @Test public void overflowFollowsTheAnchorAndFitsAboveWhenSpaceRunsOut() {

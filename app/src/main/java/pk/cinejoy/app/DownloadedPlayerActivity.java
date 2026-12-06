@@ -134,7 +134,7 @@ public final class DownloadedPlayerActivity extends Activity {
         progress = new PlaybackProgress(this);
         downloadId = getIntent().getLongExtra(DOWNLOAD_ID, 0);
         if (state == null && getIntent().getBooleanExtra(START_OVER, false)) {
-            progress.save(downloadId, file, 0, true);
+            progress.clear(downloadId, file);
         }
         position = progress.position(downloadId, file);
         if (state != null) {
@@ -585,7 +585,7 @@ public final class DownloadedPlayerActivity extends Activity {
         boolean ended = player.ended();
         position = ended ? 0 : player.position();
         playing = player.wantsPlay();
-        progress.save(downloadId, file, position, ended);
+        progress.save(downloadId, file, position, player.duration(), ended);
     }
 
     private static boolean localContent(Uri uri) {

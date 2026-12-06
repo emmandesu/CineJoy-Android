@@ -36,15 +36,37 @@ public final class DownloadedPlayerTest {
         Uri original = Uri.parse("content://test/downloads/old.mkv");
         Uri renamed = Uri.parse("content://test/downloads/new.mkv");
         PlaybackProgress history = new PlaybackProgress(app);
-        history.save(-9, original, 42_500, false);
-        history.save(0, original, 12_000, false);
+        history.save(-9, original, 42_500, 100_000, false);
+        history.save(0, original, 12_000, 0, false);
 
         PlaybackProgress reopened = new PlaybackProgress(app);
         assertEquals(42_500, reopened.position(-9, renamed));
         assertEquals(12_000, reopened.position(0, original));
         assertEquals(0, reopened.position(0, renamed));
-        reopened.save(-9, renamed, 99_000, true);
+        assertEquals(100_000, reopened.duration(-9, renamed, 90_000));
+        assertEquals(90_000, reopened.duration(0, original, 90_000));
+        reopened.save(-9, renamed, 50_000, 0, false);
+        assertEquals(100_000, history.duration(-9, original, 0));
+        reopened.save(-9, renamed, 99_000, 100_000, true);
         assertEquals(0, history.position(-9, original));
+        assertEquals(0, history.duration(-9, original, 0));
+    }
+
+    @Test public void oldResumePositionsUseTheFileDurationAndCanStillBeCleared() {
+        Context app = RuntimeEnvironment.getApplication();
+        Uri uri = Uri.parse("content://test/downloads/old.mkv");
+        app.getSharedPreferences("offline-playback", Context.MODE_PRIVATE).edit()
+                .putLong("download:-33", 60_000).apply();
+        PlaybackProgress history = new PlaybackProgress(app);
+
+        assertEquals(60_000, history.position(-33, uri));
+        assertEquals(7_320_000, history.duration(-33, uri, 7_320_000));
+        assertEquals("2h 1m left", Downloads.playbackStatus(60_000, 7_320_000));
+        assertEquals("Less than 1m left", Downloads.playbackStatus(90_000, 100_000));
+        assertEquals("Resume from 1:00", Downloads.playbackStatus(60_000, 0));
+        assertEquals("", Downloads.playbackStatus(0, 7_320_000));
+        history.clear(-33, uri);
+        assertEquals(0, history.position(-33, uri));
     }
 
     @Test public void fullscreenToggleKeepsTheSamePlayerAndBackRestoresOrientation() {

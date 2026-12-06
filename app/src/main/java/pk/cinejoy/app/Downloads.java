@@ -5,8 +5,15 @@ import android.animation.ValueAnimator;
 import android.app.*;
 import android.content.*;
 import android.content.pm.PackageManager;
+import android.content.res.ColorStateList;
 import android.graphics.Bitmap;
 import android.graphics.BitmapFactory;
+import android.graphics.Color;
+import android.graphics.drawable.ClipDrawable;
+import android.graphics.drawable.Drawable;
+import android.graphics.drawable.GradientDrawable;
+import android.graphics.drawable.LayerDrawable;
+import android.graphics.drawable.RippleDrawable;
 import android.net.Uri;
 import android.os.*;
 import android.webkit.*;
@@ -493,6 +500,10 @@ final class Downloads {
 
     void show() { show(null, null); }
 
+    void refreshPlayback() {
+        if (libraryPage != null && libraryPage.visible()) libraryPage.updatePlayback();
+    }
+
     void show(DownloadMetadata movie, Runnable onClose) {
         if (closed || (dialog != null && dialog.isShowing())) return;
         pageMovie = movie;
@@ -507,8 +518,8 @@ final class Downloads {
         scroll.setClipToPadding(false);
         page.addView(scroll, new LinearLayout.LayoutParams(-1, 0, 1));
         LinearLayout content = GlassUi.column(activity);
-        int pad = GlassUi.dp(activity, 20);
-        content.setPadding(pad, 0, pad, pad);
+        int pad = GlassUi.dp(activity, 16);
+        content.setPadding(pad, GlassUi.dp(activity, 6), pad, pad);
         scroll.addView(content);
         LibraryPage downloads = new LibraryPage(screen, content);
         libraryPage = downloads;
@@ -579,6 +590,7 @@ final class Downloads {
         final Runnable refresh = this::load;
         List<DownloadLibrary.Entry> savedEntries;
         final List<TransferRow> transferRows = new ArrayList<>();
+        final List<SavedDownloadCard> savedCards = new ArrayList<>();
         DownloadSwipeRow revealedRow;
         boolean grid = library.posterGrid();
         int gridColumns;
@@ -586,10 +598,10 @@ final class Downloads {
         LibraryPage(Dialog screen, LinearLayout content) {
             this.screen = screen;
             content.addView(storage, new LinearLayout.LayoutParams(-1, -2));
-            GlassUi.gap(content, 16);
+            GlassUi.gap(content, 14);
+            content.addView(transfers, new LinearLayout.LayoutParams(-1, -2));
             saved.addView(GlassUi.label(activity, "Loading downloads…", 14, GlassUi.MUTED, false));
             content.addView(saved, new LinearLayout.LayoutParams(-1, -2));
-            content.addView(transfers, new LinearLayout.LayoutParams(-1, -2));
         }
 
         boolean visible() { return !closed && libraryPage == this && screen.isShowing(); }
@@ -609,7 +621,7 @@ final class Downloads {
                         log.record("WARN", "download", lastIssue);
                         if (savedEntries == null) {
                             saved.removeAllViews();
-                            saved.addView(GlassUi.label(activity, "Couldn’t load downloads. Try opening a file below.",
+                            saved.addView(GlassUi.label(activity, "Couldn’t load downloads.",
                                     14, GlassUi.MUTED, false));
                         }
                         schedule(4000);
@@ -636,6 +648,7 @@ final class Downloads {
                 savedEntries = completed;
                 showSaved();
             }
+            updatePlayback();
             showTransfers(pending);
             schedule(transferring ? 1500 : 4000);
         }
@@ -660,7 +673,6 @@ final class Downloads {
             transfers.removeAllViews();
             transferRows.clear();
             if (!pending.isEmpty()) {
-                GlassUi.gap(transfers, 8);
                 section(transfers, "Transfers");
                 for (DownloadLibrary.Entry entry : pending) transferRows.add(new TransferRow(transfers, entry));
             }
@@ -671,43 +683,85 @@ final class Downloads {
             handler.postDelayed(refresh, delay);
         }
 
+        void updatePlayback() {
+            for (SavedDownloadCard savedCard : savedCards) savedCard.updatePlayback();
+        }
+
         private void showSaved() {
             revealedRow = null;
             gridColumns = posterColumns();
             saved.removeAllViews();
+            savedCards.clear();
             if (savedEntries.isEmpty()) {
-                saved.addView(GlassUi.label(activity, "No saved downloads yet.", 14, GlassUi.MUTED, false));
+                LinearLayout empty = card(saved);
+                empty.addView(GlassUi.label(activity, "No saved files", 16, GlassUi.WHITE, true));
+                GlassUi.gap(empty, 10);
+                empty.addView(GlassUi.action(activity, "download", "Open downloaded file", false,
+                        Downloads.this::browseFile), new LinearLayout.LayoutParams(-1, -2));
                 return;
             }
+
             LinearLayout heading = GlassUi.row(activity);
-            TextView title = GlassUi.label(activity, "Saved files", 17, GlassUi.WHITE, true);
+            TextView title = GlassUi.label(activity, "Saved files", 18, GlassUi.WHITE, true);
             if (Build.VERSION.SDK_INT >= 28) title.setAccessibilityHeading(true);
             heading.addView(title, new LinearLayout.LayoutParams(0, -2, 1));
-            heading.addView(layoutButton(false), new LinearLayout.LayoutParams(
-                    GlassUi.dp(activity, 44), GlassUi.dp(activity, 44)));
-            LinearLayout.LayoutParams gridButton = new LinearLayout.LayoutParams(
-                    GlassUi.dp(activity, 44), GlassUi.dp(activity, 44));
-            gridButton.leftMargin = GlassUi.dp(activity, 6);
-            heading.addView(layoutButton(true), gridButton);
+            LinearLayout layouts = GlassUi.row(activity);
+            int inset = GlassUi.dp(activity, 3);
+            layouts.setPadding(inset, inset, inset, inset);
+            layouts.setBackground(GlassBackdrop.card(activity, 16));
+            int dimension = GlassUi.dp(activity, 48);
+            layouts.addView(layoutButton(false), new LinearLayout.LayoutParams(dimension, dimension));
+            layouts.addView(layoutButton(true), new LinearLayout.LayoutParams(dimension, dimension));
+            heading.addView(layouts, new LinearLayout.LayoutParams(-2, -2));
             saved.addView(heading, new LinearLayout.LayoutParams(-1, -2));
-            GlassUi.gap(saved, 9);
+            GlassUi.gap(saved, 10);
             if (grid) {
-                saved.addView(posterGrid(savedEntries, gridColumns), new LinearLayout.LayoutParams(-1, -2));
+                saved.addView(posterGrid(), new LinearLayout.LayoutParams(-1, -2));
             } else {
                 for (DownloadLibrary.Entry entry : savedEntries) {
-                    saved.addView(savedRow(entry, this::reveal), itemSpacing());
+                    saved.addView(savedCard(entry), itemSpacing());
                 }
             }
+        }
+
+        private View posterGrid() {
+            LinearLayout shelf = GlassUi.column(activity);
+            for (int start = 0; start < savedEntries.size(); start += gridColumns) {
+                LinearLayout row = GlassUi.row(activity);
+                row.setGravity(Gravity.TOP);
+                for (int column = 0; column < gridColumns; column++) {
+                    int index = start + column;
+                    View tile = index < savedEntries.size() ? savedCard(savedEntries.get(index)) : new View(activity);
+                    LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(0, -2, 1);
+                    if (column > 0) params.setMarginStart(GlassUi.dp(activity, 12));
+                    row.addView(tile, params);
+                }
+                shelf.addView(row, itemSpacing());
+            }
+            return shelf;
+        }
+
+        private View savedCard(DownloadLibrary.Entry entry) {
+            SavedDownloadCard card = new SavedDownloadCard(entry, grid, this::reveal);
+            savedCards.add(card);
+            card.updatePlayback();
+            return card.view;
         }
 
         private View layoutButton(boolean forGrid) {
             String label = forGrid ? "Grid view" : "List view";
             FrameLayout button = new FrameLayout(activity);
             boolean current = grid == forGrid;
-            GlassUi.tappable(button, 12, current);
+            if (current) {
+                GlassUi.tappable(button, 12, true);
+            } else {
+                button.setBackground(new RippleDrawable(ColorStateList.valueOf(0x26FFFFFF), null,
+                        roundedShape(activity, Color.WHITE, 12)));
+            }
             button.setSelected(current);
+            button.setFocusable(true);
             button.setContentDescription(label);
-            int iconSize = GlassUi.dp(activity, 20);
+            int iconSize = GlassUi.dp(activity, 19);
             button.addView(GlassUi.icon(activity, forGrid ? "grid" : "list", current ? GlassUi.PAGE : GlassUi.WHITE),
                     new FrameLayout.LayoutParams(iconSize, iconSize, Gravity.CENTER));
             button.setOnClickListener(view -> {
@@ -792,18 +846,21 @@ final class Downloads {
             facts.addView(qualityBadge(entry), quality);
         }
         words.addView(facts);
-        if (entry.movie != null && !entry.movie.summary.isEmpty()) {
-            GlassUi.gap(words, 8);
-            TextView synopsis = GlassUi.label(activity, entry.movie.summary, 13, GlassUi.MUTED, false);
-            synopsis.setLineSpacing(GlassUi.dp(activity, 3), 1);
-            if (lines > 0) {
-                synopsis.setMaxLines(lines);
-                synopsis.setEllipsize(android.text.TextUtils.TruncateAt.END);
-            }
-            words.addView(synopsis);
-        }
+        addSynopsis(words, entry, lines);
         row.addView(words, new LinearLayout.LayoutParams(0, -2, 1));
         return row;
+    }
+
+    private void addSynopsis(LinearLayout words, DownloadLibrary.Entry entry, int lines) {
+        if (entry.movie == null || entry.movie.summary.isEmpty()) return;
+        GlassUi.gap(words, 5);
+        TextView synopsis = GlassUi.label(activity, entry.movie.summary, 13, GlassUi.MUTED, false);
+        synopsis.setLineSpacing(GlassUi.dp(activity, 2), 1);
+        if (lines > 0) {
+            synopsis.setMaxLines(lines);
+            synopsis.setEllipsize(TextUtils.TruncateAt.END);
+        }
+        words.addView(synopsis);
     }
 
     private TextView qualityBadge(DownloadLibrary.Entry entry) {
@@ -815,97 +872,157 @@ final class Downloads {
         return badge;
     }
 
-    private View savedRow(DownloadLibrary.Entry entry, Consumer<DownloadSwipeRow> reveal) {
-        LinearLayout card = card();
-        String details = fileDetails(entry);
-        LinearLayout row = mediaHeader(entry, details, 3);
-        row.addView(GlassUi.icon(activity, "chevron", GlassUi.MUTED),
-                new LinearLayout.LayoutParams(GlassUi.dp(activity, 18), GlassUi.dp(activity, 18)));
-        card.addView(row, new LinearLayout.LayoutParams(-1, -2));
-        card.setMinimumHeight(GlassUi.dp(activity, 64));
-        GlassUi.tappable(card, 23, GlassBackdrop.card(activity, 23));
-        card.setFocusable(true);
-        DownloadSwipeRow swipe = new DownloadSwipeRow(activity, card, () -> requestRemoval(entry), reveal);
-        savedActions(card, entry, () -> {
-            if (!swipe.closeIfRevealed()) chooseFile(entry);
-        });
-        return swipe;
-    }
-
     private int posterColumns() {
         int width = activity.getResources().getConfiguration().screenWidthDp;
-        return Math.max(2, Math.min(5, (width - 40) / 135));
+        return Math.max(2, Math.min(5, (width - 32) / 135));
     }
 
-    private View posterGrid(List<DownloadLibrary.Entry> entries, int columns) {
-        LinearLayout grid = GlassUi.column(activity);
-        int gap = GlassUi.dp(activity, 12);
-        for (int start = 0; start < entries.size(); start += columns) {
-            LinearLayout row = GlassUi.row(activity);
-            row.setGravity(Gravity.TOP);
-            for (int column = 0; column < columns; column++) {
-                int index = start + column;
-                View tile = index < entries.size() ? posterTile(entries.get(index)) : new View(activity);
-                LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(0, -2, 1);
-                if (column > 0) params.leftMargin = gap;
-                row.addView(tile, params);
+    private final class SavedDownloadCard {
+        final DownloadLibrary.Entry entry;
+        final View view;
+        final LinearLayout card;
+        final TextView left = GlassUi.label(activity, "", 13, GlassUi.WHITE, false);
+        final ProgressBar watched = whiteProgress(activity, 0xA0000000);
+        long lastPosition = Long.MIN_VALUE;
+        long lastDuration = Long.MIN_VALUE;
+
+        SavedDownloadCard(DownloadLibrary.Entry entry, boolean grid, Consumer<DownloadSwipeRow> reveal) {
+            this.entry = entry;
+            card = grid ? GlassUi.column(activity) : GlassUi.row(activity);
+            FrameLayout art = artwork(grid);
+            LinearLayout words = GlassUi.column(activity);
+            TextView title = GlassUi.label(activity, entry.title, grid ? 15 : 16, GlassUi.WHITE, true);
+            title.setMaxLines(2);
+            title.setEllipsize(TextUtils.TruncateAt.END);
+            words.addView(title);
+            GlassUi.gap(words, 4);
+            words.addView(GlassUi.label(activity, fileDetails(entry), 12, GlassUi.MUTED, false));
+            left.setPadding(0, GlassUi.dp(activity, 5), 0, 0);
+            words.addView(left);
+
+            if (grid) {
+                card.addView(art, new LinearLayout.LayoutParams(-1, -2));
+                GlassUi.gap(card, 8);
+                card.addView(words, new LinearLayout.LayoutParams(-1, -2));
+                card.setForeground(new RippleDrawable(ColorStateList.valueOf(0x28FFFFFF), null,
+                        roundedShape(activity, Color.WHITE, 14)));
+                view = card;
+                card.setOnClickListener(clicked -> chooseFile(entry));
+            } else {
+                int inset = GlassUi.dp(activity, 10);
+                card.setPaddingRelative(inset, inset, inset, inset);
+                GlassUi.tappable(card, 18, GlassBackdrop.card(activity, 18));
+                int coverWidth = GlassUi.dp(activity, 76);
+                card.addView(art, new LinearLayout.LayoutParams(coverWidth, GlassUi.dp(activity, 106)));
+                LinearLayout.LayoutParams textSize = new LinearLayout.LayoutParams(0, -2, 1);
+                textSize.setMarginStart(GlassUi.dp(activity, 12));
+                textSize.setMarginEnd(GlassUi.dp(activity, 6));
+                addSynopsis(words, entry, 2);
+                card.addView(words, textSize);
+                card.addView(GlassUi.icon(activity, "chevron", GlassUi.MUTED),
+                        new LinearLayout.LayoutParams(GlassUi.dp(activity, 16), GlassUi.dp(activity, 16)));
+                DownloadSwipeRow swipe = new DownloadSwipeRow(activity, card, () -> requestRemoval(entry), reveal);
+                view = swipe;
+                card.setOnClickListener(clicked -> {
+                    if (!swipe.closeIfRevealed()) chooseFile(entry);
+                });
             }
-            grid.addView(row, itemSpacing());
+            card.setFocusable(true);
+            card.setOnLongClickListener(clicked -> {
+                requestRemoval(entry);
+                return true;
+            });
         }
-        return grid;
-    }
 
-    private View posterTile(DownloadLibrary.Entry entry) {
-        LinearLayout tile = GlassUi.column(activity);
-        FrameLayout artwork = new FrameLayout(activity) {
-            @Override protected void onMeasure(int widthSpec, int heightSpec) {
-                int height = MeasureSpec.getSize(widthSpec) * 3 / 2;
-                super.onMeasure(widthSpec, MeasureSpec.makeMeasureSpec(height, MeasureSpec.EXACTLY));
+        private FrameLayout artwork(boolean grid) {
+            FrameLayout art = new FrameLayout(activity) {
+                @Override protected void onMeasure(int width, int height) {
+                    if (grid) height = MeasureSpec.makeMeasureSpec(MeasureSpec.getSize(width) * 3 / 2,
+                            MeasureSpec.EXACTLY);
+                    super.onMeasure(width, height);
+                }
+            };
+            art.setBackground(GlassUi.surface(activity, grid ? 15 : 11, false));
+            art.setClipToOutline(true);
+            ImageView cover = new ImageView(activity);
+            cover.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+            if (entry.cover == null) {
+                cover.setImageResource(R.drawable.winking_logo);
+                cover.setAlpha(.45f);
+                int mark = GlassUi.dp(activity, grid ? 42 : 28);
+                art.addView(cover, new FrameLayout.LayoutParams(mark, mark, Gravity.CENTER));
+            } else {
+                cover.setImageBitmap(entry.cover);
+                cover.setScaleType(ImageView.ScaleType.CENTER_CROP);
+                art.addView(cover, new FrameLayout.LayoutParams(-1, -1));
             }
-        };
-        artwork.setBackground(GlassUi.surface(activity, 16, false));
-        artwork.setClipToOutline(true);
-        ImageView cover = new ImageView(activity);
-        cover.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
-        if (entry.cover == null) {
-            cover.setImageResource(R.drawable.winking_logo);
-            cover.setAlpha(.48f);
-            int mark = GlassUi.dp(activity, 42);
-            artwork.addView(cover, new FrameLayout.LayoutParams(mark, mark, Gravity.CENTER));
-        } else {
-            cover.setScaleType(ImageView.ScaleType.CENTER_CROP);
-            cover.setImageBitmap(entry.cover);
-            artwork.addView(cover, new FrameLayout.LayoutParams(-1, -1));
+            if (!entry.quality().isEmpty()) {
+                FrameLayout.LayoutParams badge = new FrameLayout.LayoutParams(-2, -2, Gravity.TOP | Gravity.END);
+                badge.topMargin = GlassUi.dp(activity, 6);
+                badge.setMarginEnd(GlassUi.dp(activity, 6));
+                art.addView(qualityBadge(entry), badge);
+            }
+            watched.setMax(1000);
+            watched.setVisibility(View.GONE);
+            FrameLayout.LayoutParams progressSize = new FrameLayout.LayoutParams(-1,
+                    GlassUi.dp(activity, 4), Gravity.BOTTOM);
+            int edge = GlassUi.dp(activity, 6);
+            progressSize.setMargins(edge, 0, edge, edge);
+            art.addView(watched, progressSize);
+            return art;
         }
-        if (!entry.quality().isEmpty()) {
-            FrameLayout.LayoutParams corner = new FrameLayout.LayoutParams(-2, -2, Gravity.TOP | Gravity.END);
-            corner.setMargins(GlassUi.dp(activity, 8), GlassUi.dp(activity, 8),
-                    GlassUi.dp(activity, 8), 0);
-            artwork.addView(qualityBadge(entry), corner);
+
+        void updatePlayback() {
+            long position = entry.uri == null ? 0 : progress.position(entry.id, entry.uri);
+            long fallback = entry.fileDurationMs > 0 ? entry.fileDurationMs : entry.durationMs;
+            long duration = position > 0 ? progress.duration(entry.id, entry.uri, fallback) : 0;
+            if (lastPosition == position && lastDuration == duration) return;
+            lastPosition = position;
+            lastDuration = duration;
+            String status = playbackStatus(position, duration);
+            left.setText(status);
+            left.setVisibility(status.isEmpty() ? View.GONE : View.VISIBLE);
+            int value = position > 0 && duration > position
+                    ? Math.max(1, Math.min(999, (int) Math.round(1000.0 * position / duration))) : 0;
+            watched.setProgress(value);
+            watched.setVisibility(value > 0 ? View.VISIBLE : View.GONE);
+            String quality = entry.quality().isEmpty() ? "" : ", " + entry.quality();
+            card.setContentDescription(entry.title + ", " + fileDetails(entry) + quality
+                    + (status.isEmpty() ? "" : ", " + status));
         }
-        tile.addView(artwork, new LinearLayout.LayoutParams(-1, -2));
-        GlassUi.gap(tile, 8);
-        TextView title = GlassUi.label(activity, entry.title, 15, GlassUi.WHITE, true);
-        title.setMaxLines(2);
-        title.setEllipsize(TextUtils.TruncateAt.END);
-        tile.addView(title, new LinearLayout.LayoutParams(-1, -2));
-        int[][] states = new int[][]{new int[]{android.R.attr.state_focused}, new int[]{}};
-        tile.setForeground(new android.graphics.drawable.RippleDrawable(
-                new android.content.res.ColorStateList(states, new int[]{0x46FFFFFF, 0x28FFFFFF}),
-                null, new android.graphics.drawable.ColorDrawable(GlassUi.WHITE)));
-        savedActions(tile, entry, () -> chooseFile(entry));
-        return tile;
     }
 
-    private void savedActions(View view, DownloadLibrary.Entry entry, Runnable open) {
-        view.setFocusable(true);
-        String quality = entry.quality().isEmpty() ? "" : ", " + entry.quality();
-        view.setContentDescription(entry.title + ", " + fileDetails(entry) + quality);
-        view.setOnClickListener(v -> open.run());
-        view.setOnLongClickListener(v -> {
-            requestRemoval(entry);
-            return true;
+    static String playbackStatus(long position, long duration) {
+        if (position <= 0) return "";
+        if (duration <= position) return "Resume from " + DownloadLibrary.duration(position);
+        long remaining = duration - position;
+        if (remaining < 60000) return "Less than 1m left";
+        long minutes = remaining / 60000;
+        long hours = minutes / 60;
+        return (hours > 0 ? hours + "h " : "") + minutes % 60 + "m left";
+    }
+
+    static ProgressBar whiteProgress(Context context, int track) {
+        ProgressBar bar = new ProgressBar(context, null, android.R.attr.progressBarStyleHorizontal);
+        LayerDrawable layers = new LayerDrawable(new Drawable[]{
+                roundedShape(context, track, 4),
+                new ClipDrawable(roundedShape(context, GlassUi.WHITE, 4), Gravity.START, ClipDrawable.HORIZONTAL)
         });
+        layers.setId(0, android.R.id.background);
+        layers.setId(1, android.R.id.progress);
+        bar.setProgressBackgroundTintList(null);
+        bar.setProgressDrawable(layers);
+        bar.setProgressTintList(ColorStateList.valueOf(GlassUi.WHITE));
+        bar.setIndeterminateTintList(ColorStateList.valueOf(GlassUi.WHITE));
+        bar.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+        return bar;
+    }
+
+    private static GradientDrawable roundedShape(Context context, int color, int radius) {
+        GradientDrawable shape = new GradientDrawable();
+        shape.setColor(color);
+        shape.setCornerRadius(GlassUi.dp(context, radius));
+        return shape;
     }
 
     private final class TransferRow {
@@ -923,11 +1040,10 @@ final class Downloads {
             }
             LinearLayout card = card(list);
             card.addView(mediaHeader(entry, details, 3), new LinearLayout.LayoutParams(-1, -2));
-            bar = entry.failed() ? null : new ProgressBar(activity, null, android.R.attr.progressBarStyleHorizontal);
+            bar = entry.failed() ? null : whiteProgress(activity, 0x36FFFFFF);
             if (bar != null) {
-                bar.setProgressTintList(android.content.res.ColorStateList.valueOf(GlassUi.GREEN));
-                bar.setIndeterminateTintList(android.content.res.ColorStateList.valueOf(GlassUi.GREEN));
-                card.addView(bar, new LinearLayout.LayoutParams(-1, GlassUi.dp(activity, 18)));
+                GlassUi.gap(card, 8);
+                card.addView(bar, new LinearLayout.LayoutParams(-1, GlassUi.dp(activity, 5)));
             }
             updateProgress(entry);
             GlassUi.gap(card, 8);

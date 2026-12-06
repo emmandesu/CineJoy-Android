@@ -67,6 +67,7 @@ final class DownloadLibrary {
         final long bytes;
         final long size;
         final long durationMs;
+        final long fileDurationMs;
         final DownloadMetadata movie;
         final Bitmap cover;
         final DownloadMedia media;
@@ -90,6 +91,7 @@ final class DownloadLibrary {
             this.reason = reason;
             this.bytes = bytes;
             this.size = size;
+            fileDurationMs = durationMs;
             this.durationMs = movie != null && movie.durationMs > 0 ? movie.durationMs : durationMs;
             this.movie = movie;
             this.cover = cover;
@@ -111,7 +113,8 @@ final class DownloadLibrary {
 
         boolean sameDetails(Entry entry) {
             return id == entry.id && status == entry.status && reason == entry.reason
-                    && durationMs == entry.durationMs && title.equals(entry.title)
+                    && durationMs == entry.durationMs && fileDurationMs == entry.fileDurationMs
+                    && title.equals(entry.title)
                     && Objects.equals(filename, entry.filename) && Objects.equals(mime, entry.mime)
                     && media == entry.media && width == entry.width && height == entry.height
                     && Objects.equals(movie == null ? null : movie.json(),
@@ -347,7 +350,7 @@ final class DownloadLibrary {
         }
         preferences.edit().remove(titleKey(entry.id, uri)).apply();
         if (entry.id != 0) removeMovie(entry.id);
-        new PlaybackProgress(context).save(entry.id, uri, 0, true);
+        new PlaybackProgress(context).clear(entry.id, uri);
         metadata.remove(uri);
         return true;
     }

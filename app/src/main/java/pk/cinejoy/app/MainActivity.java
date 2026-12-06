@@ -565,6 +565,7 @@ public class MainActivity extends Activity {
         DownloadService.refresh(this);
         if(downloads!=null){
             downloads.recordTransferBoundary("App foregrounded");
+            downloads.refreshPlayback();
             openDownloadsFromNotification(getIntent());
         }
         scheduleAnnouncement();}
