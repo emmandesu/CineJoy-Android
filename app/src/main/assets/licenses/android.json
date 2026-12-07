@@ -1,5 +1,17 @@
 [
   {
+    "name": "Inter",
+    "credit": "The Inter Project Authors",
+    "license": "OFL-1.1",
+    "repository": "https://github.com/rsms/inter",
+    "components": [
+      "Inter variable typeface"
+    ],
+    "licenseFiles": [
+      "Inter.txt"
+    ]
+  },
+  {
     "name": "AndroidX WebKit",
     "credit": "Android Open Source Project",
     "license": "Apache-2.0",

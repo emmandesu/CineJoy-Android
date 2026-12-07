@@ -3,6 +3,7 @@ package pk.cinejoy.app;
 import android.app.Activity;
 import android.graphics.Bitmap;
 import android.graphics.Canvas;
+import android.graphics.Color;
 import android.os.Looper;
 import android.view.MotionEvent;
 import android.view.View;
@@ -77,19 +78,26 @@ public class AppToolsPageTest {
         assertEquals(1, page.selectedTab());
     }
 
-    @Test public void scrollingThroughTheGroupsUpdatesThePinnedTabsInBothDirections() {
+    @Test public void scrollingDocksTheTabsAndRestoresTheirPositionAtTheTop() {
         View tab = description(page, "Connection");
-        int pinnedTop = tab.getTop();
+        float initialTop = dock().getY();
+        assertTrue(initialTop > 0);
+        assertEquals(0, dock().getBackground().getAlpha());
+        scroll().scrollTo(0, (int) (initialTop / 2));
+        assertTrue(dock().getY() < initialTop);
         scroll().scrollTo(0, sectionTop(1));
+        assertEquals(0f, dock().getY(), 0f);
+        assertEquals(255, dock().getBackground().getAlpha());
         assertTrue(tab.isSelected());
         scroll().scrollTo(0, sectionTop(2));
         assertEquals(sectionTop(2), scroll().getScrollY());
+        assertEquals(0f, dock().getY(), 0f);
         assertTrue(description(page, "About").isSelected());
         scroll().scrollTo(0, sectionTop(1));
         assertTrue(tab.isSelected());
         scroll().scrollTo(0, 0);
         assertTrue(description(page, "General").isSelected());
-        assertEquals(pinnedTop, tab.getTop());
+        assertEquals(initialTop, dock().getY(), 0f);
     }
 
     @Test public void eachActionOpensItsExistingTool() {
@@ -214,6 +222,10 @@ public class AppToolsPageTest {
             Bitmap bitmap = Bitmap.createBitmap(page.getWidth(), page.getHeight(), Bitmap.Config.ARGB_8888);
             page.draw(new Canvas(bitmap));
             assertEquals(sectionTop(tab), scroll().getScrollY());
+            int x = GlassUi.dp(activity, 320);
+            int cardY = viewport().getTop() + groupTop(tab) + GlassUi.dp(activity, 24) - scroll().getScrollY();
+            assertTrue("Selected section is visible below the tabs",
+                    Color.red(bitmap.getPixel(x, cardY)) > Color.red(bitmap.getPixel(x, GlassUi.dp(activity, 25))));
             try (FileOutputStream out = new FileOutputStream(new File(dir, "app-tools-" + tab + ".png"))) {
                 bitmap.compress(Bitmap.CompressFormat.PNG, 100, out);
             }
@@ -231,11 +243,27 @@ public class AppToolsPageTest {
     }
 
     private ScrollView scroll() {
-        return (ScrollView) ((ViewGroup) page.getChildAt(3)).getChildAt(0);
+        return (ScrollView) viewport().getChildAt(1);
+    }
+
+    private View dock() {
+        return viewport().getChildAt(0);
+    }
+
+    private ViewGroup viewport() {
+        return (ViewGroup) page.getChildAt(1);
     }
 
     private int sectionTop(int index) {
-        return ((ViewGroup) scroll().getChildAt(0)).getChildAt(index).getTop();
+        if (index == 0) return 0;
+        ViewGroup groups = (ViewGroup) scroll().getChildAt(0);
+        int top = groupTop(index) - dock().getHeight() - GlassUi.dp(activity, 10);
+        int end = groups.getHeight() + scroll().getPaddingBottom() - scroll().getHeight();
+        return Math.min(top, end);
+    }
+
+    private int groupTop(int index) {
+        return ((ViewGroup) scroll().getChildAt(0)).getChildAt(index + 2).getTop();
     }
 
     private void finishScroll() {
