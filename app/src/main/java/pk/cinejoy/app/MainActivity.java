@@ -20,7 +20,7 @@ import android.widget.*;
 import java.util.*;
 
 /** The website's real frontend is packaged locally; its data and playback remain online. */
-public class MainActivity extends Activity {
+public class MainActivity extends Activity implements SiteTheme.Source {
     private static final String CREDIT="© EMFLO. All rights reserved for this app’s original code and design. Media and third-party assets belong to their respective owners. This app does not host media; availability is provided by CineJoy and external providers.";
     private Downloads downloads;
     private BrowserLinks browserLinks;
@@ -30,6 +30,7 @@ public class MainActivity extends Activity {
     private SubtitleBridge subtitleBridge;
     private DiagnosticsUi diagnosticUi;
     private AppToolsPage toolsPage;
+    private SiteTheme siteTheme;
     private boolean closingToolsPage;
     private ReleaseAnnouncement announcement;
     private AppUpdateUi appUpdates;
@@ -75,8 +76,11 @@ public class MainActivity extends Activity {
         if((state==null||restoringLiveWebsite)&&bundle.pending())bundle.apply();
         announcement=new ReleaseAnnouncement(this,state!=null&&state.getBoolean("release-shown",false));
         try{readinessScript=bundle.read("android-ready.js");}catch(java.io.IOException e){throw new IllegalStateException("Missing readiness script",e);}
+        siteTheme=SiteTheme.load(this);
         buildViews();downloads=new Downloads(this,logs,appNetwork,()->web.getSettings().getUserAgentString(),this::open,
-                (movie,result)->withDownloadMovie(web.getUrl(),movie,result));configureWebView();watchConnectivity();
+                (movie,result)->withDownloadMovie(web.getUrl(),movie,result));
+        downloads.useTheme(siteTheme);
+        configureWebView();watchConnectivity();
         diagnosticUi=new DiagnosticsUi(this,logs,bundle,()->{if(debugBridge!=null)debugBridge.sync();},()->{web.stopLoading();web.clearCache(true);open(currentUrl);},this::networkSettings);
         appUpdates = new AppUpdateUi(this, this::scheduleAnnouncement);
         updatePromptShown = state != null && state.getBoolean("update-prompt-shown");
@@ -98,6 +102,12 @@ public class MainActivity extends Activity {
                 logs.record("INFO","links","Explicit website link · "+PopupPolicy.destination(url));askExternal(url);
             }
             public void popupAttempt(String url){logs.record("INFO","popup","Website window.open requested · "+PopupPolicy.destination(url));}
+            public void theme(SiteTheme palette){
+                if (palette.sameAs(siteTheme)) return;
+                siteTheme=palette;
+                palette.save(MainActivity.this);
+                downloads.useTheme(palette);
+            }
             public void tools(){toolsMenu();}
             public void downloads(DownloadMetadata movie){
                 if(announcement!=null)announcement.dismissForPlayback();
@@ -416,10 +426,11 @@ public class MainActivity extends Activity {
             return;
         }
         if (announcement != null) announcement.dismissForPlayback();
-        toolsPage = new AppToolsPage(this, () -> new AppToolsPage.State(
+        toolsPage = new AppToolsPage(siteTheme.wrap(this), () -> new AppToolsPage.State(
                 getPreferences(MODE_PRIVATE).getBoolean("playerCookies", true),
                 logs.enabled(), appNetwork.status()), this::toolsCommand, this::closeToolsPage);
-        toolsPage.setBackground(GlassBackdrop.pageTint(GlassBackdrop.blurView(siteContent, true)));
+        toolsPage.setBackground(GlassBackdrop.pageTint(toolsPage.getContext(),
+                GlassBackdrop.blurView(siteContent, siteTheme.glass)));
         toolsPage.setAlpha(0f);
         body.addView(toolsPage, new FrameLayout.LayoutParams(-1, -1));
         siteContent.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS);
@@ -434,6 +445,10 @@ public class MainActivity extends Activity {
         page.animate().alpha(1f).setDuration(180)
                 .setInterpolator(android.view.animation.AnimationUtils.loadInterpolator(this,
                         android.R.interpolator.fast_out_slow_in)).withLayer().start();
+    }
+
+    @Override public SiteTheme toolsTheme() {
+        return toolsPage != null && siteTheme != null ? siteTheme : SiteTheme.DEFAULT;
     }
 
     private void closeToolsPage() {

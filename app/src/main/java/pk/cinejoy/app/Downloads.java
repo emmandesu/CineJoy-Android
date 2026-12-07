@@ -40,6 +40,7 @@ import okhttp3.ResponseBody;
 /** Android owns durable transfers and progress notifications, including after the app closes. */
 final class Downloads {
     private final Activity activity;
+    private Context themeContext;
     private final DebugLog log;
     private final AppNetwork network;
     private final Supplier<String> userAgent;
@@ -73,6 +74,7 @@ final class Downloads {
     Downloads(Activity activity, DebugLog log, AppNetwork network, Supplier<String> userAgent,
               Consumer<String> openPage, BiConsumer<DownloadMetadata,Consumer<DownloadMetadata>> resolveMovie) {
         this.activity = activity;
+        themeContext = activity;
         this.log = log;
         this.network = network;
         this.userAgent = userAgent;
@@ -191,18 +193,18 @@ final class Downloads {
     private void showPrompt(String title, String subtitle, String detail, String icon,
                             String action, Runnable run, String secondary) {
         if (closed || linkDialog != null && linkDialog.isShowing()) return;
-        Dialog prompt = GlassUi.sheet(activity, title, subtitle);
+        Dialog prompt = GlassUi.sheet(themeContext, title, subtitle);
         LinearLayout content = GlassUi.content(prompt);
-        content.addView(GlassUi.label(activity, detail, 14, GlassUi.MUTED, false));
+        content.addView(GlassUi.label(themeContext, detail, 14, GlassUi.MUTED, false));
         GlassUi.gap(content, 18);
         if (run != null) {
-            content.addView(GlassUi.pillAction(activity, icon, action, true, () -> {
+            content.addView(GlassUi.pillAction(themeContext, icon, action, true, () -> {
                 prompt.dismiss();
                 run.run();
             }), new LinearLayout.LayoutParams(-1, -2));
             GlassUi.gap(content, 8);
         }
-        content.addView(GlassUi.pillAction(activity, "close", secondary, run == null, prompt::dismiss),
+        content.addView(GlassUi.pillAction(themeContext, "close", secondary, run == null, prompt::dismiss),
                 new LinearLayout.LayoutParams(-1, -2));
         linkDialog = prompt;
         prompt.show();
@@ -370,7 +372,7 @@ final class Downloads {
         if (closed || !NavigationPolicy.https(url) || !providers.isEmpty()) return;
         if (showCooldown(managed.limits.until(url))) return;
         WebView web = new WebView(activity);
-        web.setBackgroundColor(GlassUi.PAGE);
+        web.setBackgroundColor(SiteTheme.of(themeContext).surface(GlassUi.PAGE));
         WebSettings settings = web.getSettings();
         settings.setJavaScriptEnabled(true);
         settings.setDomStorageEnabled(true);
@@ -379,22 +381,22 @@ final class Downloads {
         settings.setMixedContentMode(WebSettings.MIXED_CONTENT_NEVER_ALLOW);
         settings.setSafeBrowsingEnabled(true);
 
-        LinearLayout content = GlassUi.column(activity);
-        content.setBackground(GlassUi.backdrop());
-        Dialog page = GlassUi.fullPage(activity, content);
-        content.addView(GlassUi.pageHeader(activity, "Download provider", "external", page::dismiss));
+        LinearLayout content = GlassUi.column(themeContext);
+        content.setBackground(GlassUi.backdrop(themeContext));
+        Dialog page = GlassUi.fullPage(themeContext, content);
+        content.addView(GlassUi.pageHeader(themeContext, "Download provider", "external", page::dismiss));
 
-        LinearLayout toolbar = GlassUi.row(activity);
-        int pad = GlassUi.dp(activity, 20);
-        toolbar.setPadding(pad, 0, pad, GlassUi.dp(activity, 14));
-        LinearLayout addressInfo = GlassUi.column(activity);
-        TextView host = GlassUi.label(activity, Uri.parse(url).getHost(), 14, GlassUi.WHITE, true);
+        LinearLayout toolbar = GlassUi.row(themeContext);
+        int pad = GlassUi.dp(themeContext, 20);
+        toolbar.setPadding(pad, 0, pad, GlassUi.dp(themeContext, 14));
+        LinearLayout addressInfo = GlassUi.column(themeContext);
+        TextView host = GlassUi.label(themeContext, Uri.parse(url).getHost(), 14, GlassUi.WHITE, true);
         addressInfo.addView(host);
         GlassUi.gap(addressInfo, 5);
-        TextView dns = GlassUi.label(activity, network.status(), 12, GlassUi.MUTED, false);
+        TextView dns = GlassUi.label(themeContext, network.status(), 12, GlassUi.MUTED, false);
         addressInfo.addView(dns);
         toolbar.addView(addressInfo, new LinearLayout.LayoutParams(0, -2, 1));
-        View browser = GlassUi.iconButton(activity, "external", "Open in browser", () -> {
+        View browser = GlassUi.iconButton(themeContext, "external", "Open in browser", () -> {
             String current = web.getUrl();
             String address = NavigationPolicy.https(current) ? current : url;
             if (showCooldown(managed.limits.until(address))) return;
@@ -402,33 +404,33 @@ final class Downloads {
                 activity.startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(address)));
             } catch (ActivityNotFoundException ignored) { }
         });
-        toolbar.addView(browser, new LinearLayout.LayoutParams(GlassUi.dp(activity, 44), GlassUi.dp(activity, 44)));
+        toolbar.addView(browser, new LinearLayout.LayoutParams(GlassUi.dp(themeContext, 44), GlassUi.dp(themeContext, 44)));
         content.addView(toolbar);
 
-        FrameLayout body = new FrameLayout(activity);
+        FrameLayout body = new FrameLayout(themeContext);
         content.addView(body, new LinearLayout.LayoutParams(-1, 0, 1));
         body.addView(web, new FrameLayout.LayoutParams(-1, -1));
-        FrameLayout scrim = new FrameLayout(activity);
-        scrim.setBackground(GlassUi.backdrop());
+        FrameLayout scrim = new FrameLayout(themeContext);
+        scrim.setBackground(GlassUi.backdrop(themeContext));
         scrim.setClickable(true);
         body.addView(scrim, new FrameLayout.LayoutParams(-1, -1));
-        LinearLayout loading = GlassUi.column(activity);
+        LinearLayout loading = GlassUi.column(themeContext);
         loading.setGravity(Gravity.CENTER_HORIZONTAL);
         loading.setPadding(pad, pad, pad, pad);
-        loading.setBackground(GlassUi.surface(activity, 24, false));
+        loading.setBackground(GlassUi.surface(themeContext, 24, false));
         FrameLayout.LayoutParams center = new FrameLayout.LayoutParams(-1, -2, Gravity.CENTER);
         center.setMargins(pad, 0, pad, 0);
         scrim.addView(loading, center);
-        WinkingLogoView logo = new WinkingLogoView(activity);
+        WinkingLogoView logo = new WinkingLogoView(themeContext);
         logo.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
-        loading.addView(logo, new LinearLayout.LayoutParams(GlassUi.dp(activity, 90), GlassUi.dp(activity, 95)));
+        loading.addView(logo, new LinearLayout.LayoutParams(GlassUi.dp(themeContext, 90), GlassUi.dp(themeContext, 95)));
         GlassUi.gap(loading, 13);
-        TextView status = GlassUi.label(activity, "Opening provider…", 16, GlassUi.WHITE, true);
+        TextView status = GlassUi.label(themeContext, "Opening provider…", 16, GlassUi.WHITE, true);
         status.setGravity(Gravity.CENTER);
         status.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
         loading.addView(status);
         GlassUi.gap(loading, 14);
-        View retry = GlassUi.pillAction(activity, "reload", "Try again", true,
+        View retry = GlassUi.pillAction(themeContext, "reload", "Try again", true,
                 () -> {
                     page.dismiss();
                     provider(url, referer, movie);
@@ -606,6 +608,8 @@ final class Downloads {
         return null;
     }
 
+    void useTheme(SiteTheme palette) { themeContext = palette.wrap(activity); }
+
     void show() { show(null, null); }
 
     void refreshPlayback() {
@@ -615,19 +619,19 @@ final class Downloads {
     void show(DownloadMetadata movie, Runnable onClose) {
         if (closed || (dialog != null && dialog.isShowing())) return;
         pageMovie = movie;
-        LinearLayout page = GlassUi.column(activity);
-        Dialog screen = GlassUi.translucentPage(activity, page);
+        LinearLayout page = GlassUi.column(themeContext);
+        Dialog screen = GlassUi.translucentPage(themeContext, page);
         dialog = screen;
-        View menuButton = GlassUi.iconButton(activity, "menu", "Files on this device", () -> {});
+        View menuButton = GlassUi.iconButton(themeContext, "menu", "Files on this device", () -> {});
         menuButton.setOnClickListener(anchor -> showFilesMenu(anchor, screen));
-        page.addView(GlassUi.pageHeader(activity, "Downloads", "download", screen::dismiss, menuButton));
-        ScrollView scroll = new ScrollView(activity);
+        page.addView(GlassUi.pageHeader(themeContext, "Downloads", "download", screen::dismiss, menuButton));
+        ScrollView scroll = new ScrollView(themeContext);
         scroll.setVerticalScrollBarEnabled(false);
         scroll.setClipToPadding(false);
         page.addView(scroll, new LinearLayout.LayoutParams(-1, 0, 1));
-        LinearLayout content = GlassUi.column(activity);
-        int pad = GlassUi.dp(activity, 16);
-        content.setPadding(pad, GlassUi.dp(activity, 6), pad, pad);
+        LinearLayout content = GlassUi.column(themeContext);
+        int pad = GlassUi.dp(themeContext, 16);
+        content.setPadding(pad, GlassUi.dp(themeContext, 6), pad, pad);
         scroll.addView(content);
         LibraryPage downloads = new LibraryPage(screen, content);
         libraryPage = downloads;
@@ -651,8 +655,8 @@ final class Downloads {
             filesMenu.dismiss();
             return;
         }
-        LinearLayout entries = GlassUi.column(activity);
-        int pad = GlassUi.dp(activity, 10);
+        LinearLayout entries = GlassUi.column(themeContext);
+        int pad = GlassUi.dp(themeContext, 10);
         entries.setPadding(pad, pad, pad, pad);
         menuAction(entries, "download", "Open downloaded file", this::browseFile);
         menuAction(entries, "external", "Open system downloads", () -> {
@@ -666,7 +670,7 @@ final class Downloads {
                         .putExtra(Settings.EXTRA_APP_PACKAGE, activity.getPackageName()));
             } catch (ActivityNotFoundException ignored) { }
         });
-        Dialog menu = GlassUi.dropdown(activity, anchor, entries, 290);
+        Dialog menu = GlassUi.dropdown(themeContext, anchor, entries, 290);
         filesMenu = menu;
         View.OnLayoutChangeListener repositioned = (view, left, top, right, bottom, oldLeft,
                 oldTop, oldRight, oldBottom) -> {
@@ -684,7 +688,7 @@ final class Downloads {
     }
 
     private void menuAction(LinearLayout entries, String icon, String title, Runnable action) {
-        entries.addView(GlassUi.menuItem(activity, icon, title, false, () -> {
+        entries.addView(GlassUi.menuItem(themeContext, icon, title, false, () -> {
             if (filesMenu != null) filesMenu.dismiss();
             action.run();
         }), new LinearLayout.LayoutParams(-1, -2));
@@ -692,9 +696,9 @@ final class Downloads {
 
     private final class LibraryPage {
         final Dialog screen;
-        final DownloadStorageView storage = new DownloadStorageView(activity);
-        final LinearLayout saved = GlassUi.column(activity);
-        final LinearLayout transfers = GlassUi.column(activity);
+        final DownloadStorageView storage = new DownloadStorageView(themeContext);
+        final LinearLayout saved = GlassUi.column(themeContext);
+        final LinearLayout transfers = GlassUi.column(themeContext);
         final Runnable refresh = this::load;
         List<DownloadLibrary.Entry> savedEntries;
         final List<TransferRow> transferRows = new ArrayList<>();
@@ -708,7 +712,7 @@ final class Downloads {
             content.addView(storage, new LinearLayout.LayoutParams(-1, -2));
             GlassUi.gap(content, 14);
             content.addView(transfers, new LinearLayout.LayoutParams(-1, -2));
-            saved.addView(GlassUi.label(activity, "Loading downloads…", 14, GlassUi.MUTED, false));
+            saved.addView(GlassUi.label(themeContext, "Loading downloads…", 14, GlassUi.MUTED, false));
             content.addView(saved, new LinearLayout.LayoutParams(-1, -2));
         }
 
@@ -729,7 +733,7 @@ final class Downloads {
                         log.record("WARN", "download", lastIssue);
                         if (savedEntries == null) {
                             saved.removeAllViews();
-                            saved.addView(GlassUi.label(activity, "Couldn’t load downloads.",
+                            saved.addView(GlassUi.label(themeContext, "Couldn’t load downloads.",
                                     14, GlassUi.MUTED, false));
                         }
                         schedule(4000);
@@ -802,22 +806,22 @@ final class Downloads {
             savedCards.clear();
             if (savedEntries.isEmpty()) {
                 LinearLayout empty = card(saved);
-                empty.addView(GlassUi.label(activity, "No saved files", 16, GlassUi.WHITE, true));
+                empty.addView(GlassUi.label(themeContext, "No saved files", 16, GlassUi.WHITE, true));
                 GlassUi.gap(empty, 10);
-                empty.addView(GlassUi.action(activity, "download", "Open downloaded file", false,
+                empty.addView(GlassUi.action(themeContext, "download", "Open downloaded file", false,
                         Downloads.this::browseFile), new LinearLayout.LayoutParams(-1, -2));
                 return;
             }
 
-            LinearLayout heading = GlassUi.row(activity);
-            TextView title = GlassUi.label(activity, "Saved files", 18, GlassUi.WHITE, true);
+            LinearLayout heading = GlassUi.row(themeContext);
+            TextView title = GlassUi.label(themeContext, "Saved files", 18, GlassUi.WHITE, true);
             if (Build.VERSION.SDK_INT >= 28) title.setAccessibilityHeading(true);
             heading.addView(title, new LinearLayout.LayoutParams(0, -2, 1));
-            LinearLayout layouts = GlassUi.row(activity);
-            int inset = GlassUi.dp(activity, 3);
+            LinearLayout layouts = GlassUi.row(themeContext);
+            int inset = GlassUi.dp(themeContext, 3);
             layouts.setPadding(inset, inset, inset, inset);
-            layouts.setBackground(GlassBackdrop.card(activity, 16));
-            int dimension = GlassUi.dp(activity, 48);
+            layouts.setBackground(GlassBackdrop.card(themeContext, 16));
+            int dimension = GlassUi.dp(themeContext, 48);
             layouts.addView(layoutButton(false), new LinearLayout.LayoutParams(dimension, dimension));
             layouts.addView(layoutButton(true), new LinearLayout.LayoutParams(dimension, dimension));
             heading.addView(layouts, new LinearLayout.LayoutParams(-2, -2));
@@ -833,15 +837,15 @@ final class Downloads {
         }
 
         private View posterGrid() {
-            LinearLayout shelf = GlassUi.column(activity);
+            LinearLayout shelf = GlassUi.column(themeContext);
             for (int start = 0; start < savedEntries.size(); start += gridColumns) {
-                LinearLayout row = GlassUi.row(activity);
+                LinearLayout row = GlassUi.row(themeContext);
                 row.setGravity(Gravity.TOP);
                 for (int column = 0; column < gridColumns; column++) {
                     int index = start + column;
-                    View tile = index < savedEntries.size() ? savedCard(savedEntries.get(index)) : new View(activity);
+                    View tile = index < savedEntries.size() ? savedCard(savedEntries.get(index)) : new View(themeContext);
                     LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(0, -2, 1);
-                    if (column > 0) params.setMarginStart(GlassUi.dp(activity, 12));
+                    if (column > 0) params.setMarginStart(GlassUi.dp(themeContext, 12));
                     row.addView(tile, params);
                 }
                 shelf.addView(row, itemSpacing());
@@ -858,19 +862,19 @@ final class Downloads {
 
         private View layoutButton(boolean forGrid) {
             String label = forGrid ? "Grid view" : "List view";
-            FrameLayout button = new FrameLayout(activity);
+            FrameLayout button = new FrameLayout(themeContext);
             boolean current = grid == forGrid;
             if (current) {
                 GlassUi.tappable(button, 12, true);
             } else {
                 button.setBackground(new RippleDrawable(ColorStateList.valueOf(0x26FFFFFF), null,
-                        roundedShape(activity, Color.WHITE, 12)));
+                        roundedShape(themeContext, Color.WHITE, 12)));
             }
             button.setSelected(current);
             button.setFocusable(true);
             button.setContentDescription(label);
-            int iconSize = GlassUi.dp(activity, 19);
-            button.addView(GlassUi.icon(activity, forGrid ? "grid" : "list", current ? GlassUi.PAGE : GlassUi.WHITE),
+            int iconSize = GlassUi.dp(themeContext, 19);
+            button.addView(GlassUi.icon(themeContext, forGrid ? "grid" : "list", current ? SiteTheme.of(themeContext).primaryInk() : GlassUi.WHITE),
                     new FrameLayout.LayoutParams(iconSize, iconSize, Gravity.CENTER));
             button.setOnClickListener(view -> {
                 if (grid == forGrid) return;
@@ -888,7 +892,7 @@ final class Downloads {
     }
 
     private void section(LinearLayout list, String name) {
-        TextView label = GlassUi.label(activity, name, 17, GlassUi.WHITE, true);
+        TextView label = GlassUi.label(themeContext, name, 17, GlassUi.WHITE, true);
         if (Build.VERSION.SDK_INT >= 28) label.setAccessibilityHeading(true);
         list.addView(label);
         GlassUi.gap(list, 11);
@@ -901,16 +905,16 @@ final class Downloads {
     }
 
     private LinearLayout card() {
-        LinearLayout card = GlassUi.column(activity);
-        card.setPadding(GlassUi.dp(activity, 12), GlassUi.dp(activity, 10),
-                GlassUi.dp(activity, 12), GlassUi.dp(activity, 10));
-        card.setBackground(GlassBackdrop.card(activity, 16));
+        LinearLayout card = GlassUi.column(themeContext);
+        card.setPadding(GlassUi.dp(themeContext, 12), GlassUi.dp(themeContext, 10),
+                GlassUi.dp(themeContext, 12), GlassUi.dp(themeContext, 10));
+        card.setBackground(GlassBackdrop.card(themeContext, 16));
         return card;
     }
 
     private LinearLayout.LayoutParams itemSpacing() {
         LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(-1, -2);
-        params.bottomMargin = GlassUi.dp(activity, 10);
+        params.bottomMargin = GlassUi.dp(themeContext, 10);
         return params;
     }
 
@@ -927,30 +931,30 @@ final class Downloads {
     }
 
     private LinearLayout mediaHeader(DownloadLibrary.Entry entry, String detail, int lines) {
-        return mediaHeader(entry, GlassUi.label(activity, detail, 13, GlassUi.MUTED, false), lines);
+        return mediaHeader(entry, GlassUi.label(themeContext, detail, 13, GlassUi.MUTED, false), lines);
     }
 
     private LinearLayout mediaHeader(DownloadLibrary.Entry entry, TextView detail, int lines) {
-        LinearLayout row = GlassUi.row(activity);
+        LinearLayout row = GlassUi.row(themeContext);
         if (entry.cover != null) {
-            ImageView cover = new ImageView(activity);
+            ImageView cover = new ImageView(themeContext);
             cover.setImageBitmap(entry.cover);
             cover.setScaleType(ImageView.ScaleType.CENTER_CROP);
-            cover.setBackground(GlassUi.surface(activity, 9, false));
+            cover.setBackground(GlassUi.surface(themeContext, 9, false));
             cover.setClipToOutline(true);
             cover.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
-            LinearLayout.LayoutParams poster = new LinearLayout.LayoutParams(GlassUi.dp(activity, 54), GlassUi.dp(activity, 81));
-            poster.setMarginEnd(GlassUi.dp(activity, 10));
+            LinearLayout.LayoutParams poster = new LinearLayout.LayoutParams(GlassUi.dp(themeContext, 54), GlassUi.dp(themeContext, 81));
+            poster.setMarginEnd(GlassUi.dp(themeContext, 10));
             row.addView(cover, poster);
         }
-        LinearLayout words = GlassUi.column(activity);
-        words.addView(GlassUi.label(activity, entry.title, 16, GlassUi.WHITE, true));
+        LinearLayout words = GlassUi.column(themeContext);
+        words.addView(GlassUi.label(themeContext, entry.title, 16, GlassUi.WHITE, true));
         GlassUi.gap(words, 5);
-        LinearLayout facts = GlassUi.row(activity);
+        LinearLayout facts = GlassUi.row(themeContext);
         facts.addView(detail, new LinearLayout.LayoutParams(0, -2, 1));
         if (!entry.quality().isEmpty()) {
             LinearLayout.LayoutParams quality = new LinearLayout.LayoutParams(-2, -2);
-            quality.leftMargin = GlassUi.dp(activity, 7);
+            quality.leftMargin = GlassUi.dp(themeContext, 7);
             facts.addView(qualityBadge(entry), quality);
         }
         words.addView(facts);
@@ -962,8 +966,8 @@ final class Downloads {
     private void addSynopsis(LinearLayout words, DownloadLibrary.Entry entry, int lines) {
         if (entry.movie == null || entry.movie.summary.isEmpty()) return;
         GlassUi.gap(words, 5);
-        TextView synopsis = GlassUi.label(activity, entry.movie.summary, 13, GlassUi.MUTED, false);
-        synopsis.setLineSpacing(GlassUi.dp(activity, 2), 1);
+        TextView synopsis = GlassUi.label(themeContext, entry.movie.summary, 13, GlassUi.MUTED, false);
+        synopsis.setLineSpacing(GlassUi.dp(themeContext, 2), 1);
         if (lines > 0) {
             synopsis.setMaxLines(lines);
             synopsis.setEllipsize(TextUtils.TruncateAt.END);
@@ -972,10 +976,10 @@ final class Downloads {
     }
 
     private TextView qualityBadge(DownloadLibrary.Entry entry) {
-        TextView badge = GlassUi.label(activity, entry.quality(), 10, GlassUi.WHITE, true);
-        badge.setBackground(GlassUi.surface(activity, 5, false));
-        badge.setPadding(GlassUi.dp(activity, 5), GlassUi.dp(activity, 3),
-                GlassUi.dp(activity, 5), GlassUi.dp(activity, 3));
+        TextView badge = GlassUi.label(themeContext, entry.quality(), 10, GlassUi.WHITE, true);
+        badge.setBackground(GlassUi.surface(themeContext, 5, false));
+        badge.setPadding(GlassUi.dp(themeContext, 5), GlassUi.dp(themeContext, 3),
+                GlassUi.dp(themeContext, 5), GlassUi.dp(themeContext, 3));
         badge.setContentDescription(entry.quality() + ", " + entry.width + " by " + entry.height);
         return badge;
     }
@@ -989,23 +993,23 @@ final class Downloads {
         final DownloadLibrary.Entry entry;
         final View view;
         final LinearLayout card;
-        final TextView left = GlassUi.label(activity, "", 13, GlassUi.WHITE, false);
-        final ProgressBar watched = whiteProgress(activity, 0xA0000000);
+        final TextView left = GlassUi.label(themeContext, "", 13, GlassUi.WHITE, false);
+        final ProgressBar watched = downloadProgress(themeContext, 0xA0000000);
         long lastPosition = Long.MIN_VALUE;
         long lastDuration = Long.MIN_VALUE;
 
         SavedDownloadCard(DownloadLibrary.Entry entry, boolean grid, Consumer<DownloadSwipeRow> reveal) {
             this.entry = entry;
-            card = grid ? GlassUi.column(activity) : GlassUi.row(activity);
+            card = grid ? GlassUi.column(themeContext) : GlassUi.row(themeContext);
             FrameLayout art = artwork(grid);
-            LinearLayout words = GlassUi.column(activity);
-            TextView title = GlassUi.label(activity, entry.title, grid ? 15 : 16, GlassUi.WHITE, true);
+            LinearLayout words = GlassUi.column(themeContext);
+            TextView title = GlassUi.label(themeContext, entry.title, grid ? 15 : 16, GlassUi.WHITE, true);
             title.setMaxLines(2);
             title.setEllipsize(TextUtils.TruncateAt.END);
             words.addView(title);
             GlassUi.gap(words, 4);
-            words.addView(GlassUi.label(activity, fileDetails(entry), 12, GlassUi.MUTED, false));
-            left.setPadding(0, GlassUi.dp(activity, 5), 0, 0);
+            words.addView(GlassUi.label(themeContext, fileDetails(entry), 12, GlassUi.MUTED, false));
+            left.setPadding(0, GlassUi.dp(themeContext, 5), 0, 0);
             words.addView(left);
 
             if (grid) {
@@ -1013,23 +1017,23 @@ final class Downloads {
                 GlassUi.gap(card, 8);
                 card.addView(words, new LinearLayout.LayoutParams(-1, -2));
                 card.setForeground(new RippleDrawable(ColorStateList.valueOf(0x28FFFFFF), null,
-                        roundedShape(activity, Color.WHITE, 14)));
+                        roundedShape(themeContext, Color.WHITE, 14)));
                 view = card;
                 card.setOnClickListener(clicked -> chooseFile(entry));
             } else {
-                int inset = GlassUi.dp(activity, 10);
+                int inset = GlassUi.dp(themeContext, 10);
                 card.setPaddingRelative(inset, inset, inset, inset);
-                GlassUi.tappable(card, 18, GlassBackdrop.card(activity, 18));
-                int coverWidth = GlassUi.dp(activity, 76);
-                card.addView(art, new LinearLayout.LayoutParams(coverWidth, GlassUi.dp(activity, 106)));
+                GlassUi.tappable(card, 18, GlassBackdrop.card(themeContext, 18));
+                int coverWidth = GlassUi.dp(themeContext, 76);
+                card.addView(art, new LinearLayout.LayoutParams(coverWidth, GlassUi.dp(themeContext, 106)));
                 LinearLayout.LayoutParams textSize = new LinearLayout.LayoutParams(0, -2, 1);
-                textSize.setMarginStart(GlassUi.dp(activity, 12));
-                textSize.setMarginEnd(GlassUi.dp(activity, 6));
+                textSize.setMarginStart(GlassUi.dp(themeContext, 12));
+                textSize.setMarginEnd(GlassUi.dp(themeContext, 6));
                 addSynopsis(words, entry, 2);
                 card.addView(words, textSize);
-                card.addView(GlassUi.icon(activity, "chevron", GlassUi.MUTED),
-                        new LinearLayout.LayoutParams(GlassUi.dp(activity, 16), GlassUi.dp(activity, 16)));
-                DownloadSwipeRow swipe = new DownloadSwipeRow(activity, card, () -> requestRemoval(entry), reveal);
+                card.addView(GlassUi.icon(themeContext, "chevron", GlassUi.MUTED),
+                        new LinearLayout.LayoutParams(GlassUi.dp(themeContext, 16), GlassUi.dp(themeContext, 16)));
+                DownloadSwipeRow swipe = new DownloadSwipeRow(themeContext, card, () -> requestRemoval(entry), reveal);
                 view = swipe;
                 card.setOnClickListener(clicked -> {
                     if (!swipe.closeIfRevealed()) chooseFile(entry);
@@ -1043,21 +1047,21 @@ final class Downloads {
         }
 
         private FrameLayout artwork(boolean grid) {
-            FrameLayout art = new FrameLayout(activity) {
+            FrameLayout art = new FrameLayout(themeContext) {
                 @Override protected void onMeasure(int width, int height) {
                     if (grid) height = MeasureSpec.makeMeasureSpec(MeasureSpec.getSize(width) * 3 / 2,
                             MeasureSpec.EXACTLY);
                     super.onMeasure(width, height);
                 }
             };
-            art.setBackground(GlassUi.surface(activity, grid ? 15 : 11, false));
+            art.setBackground(GlassUi.surface(themeContext, grid ? 15 : 11, false));
             art.setClipToOutline(true);
-            ImageView cover = new ImageView(activity);
+            ImageView cover = new ImageView(themeContext);
             cover.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
             if (entry.cover == null) {
                 cover.setImageResource(R.drawable.winking_logo);
                 cover.setAlpha(.45f);
-                int mark = GlassUi.dp(activity, grid ? 42 : 28);
+                int mark = GlassUi.dp(themeContext, grid ? 42 : 28);
                 art.addView(cover, new FrameLayout.LayoutParams(mark, mark, Gravity.CENTER));
             } else {
                 cover.setImageBitmap(entry.cover);
@@ -1066,15 +1070,15 @@ final class Downloads {
             }
             if (!entry.quality().isEmpty()) {
                 FrameLayout.LayoutParams badge = new FrameLayout.LayoutParams(-2, -2, Gravity.TOP | Gravity.END);
-                badge.topMargin = GlassUi.dp(activity, 6);
-                badge.setMarginEnd(GlassUi.dp(activity, 6));
+                badge.topMargin = GlassUi.dp(themeContext, 6);
+                badge.setMarginEnd(GlassUi.dp(themeContext, 6));
                 art.addView(qualityBadge(entry), badge);
             }
             watched.setMax(1000);
             watched.setVisibility(View.GONE);
             FrameLayout.LayoutParams progressSize = new FrameLayout.LayoutParams(-1,
-                    GlassUi.dp(activity, 4), Gravity.BOTTOM);
-            int edge = GlassUi.dp(activity, 6);
+                    GlassUi.dp(themeContext, 4), Gravity.BOTTOM);
+            int edge = GlassUi.dp(themeContext, 6);
             progressSize.setMargins(edge, 0, edge, edge);
             art.addView(watched, progressSize);
             return art;
@@ -1110,18 +1114,19 @@ final class Downloads {
         return (hours > 0 ? hours + "h " : "") + minutes % 60 + "m left";
     }
 
-    static ProgressBar whiteProgress(Context context, int track) {
+    static ProgressBar downloadProgress(Context context, int track) {
         ProgressBar bar = new ProgressBar(context, null, android.R.attr.progressBarStyleHorizontal);
+        int accent = SiteTheme.of(context).highlight(GlassUi.WHITE);
         LayerDrawable layers = new LayerDrawable(new Drawable[]{
                 roundedShape(context, track, 4),
-                new ClipDrawable(roundedShape(context, GlassUi.WHITE, 4), Gravity.START, ClipDrawable.HORIZONTAL)
+                new ClipDrawable(roundedShape(context, accent, 4), Gravity.START, ClipDrawable.HORIZONTAL)
         });
         layers.setId(0, android.R.id.background);
         layers.setId(1, android.R.id.progress);
         bar.setProgressBackgroundTintList(null);
         bar.setProgressDrawable(layers);
-        bar.setProgressTintList(ColorStateList.valueOf(GlassUi.WHITE));
-        bar.setIndeterminateTintList(ColorStateList.valueOf(GlassUi.WHITE));
+        bar.setProgressTintList(ColorStateList.valueOf(accent));
+        bar.setIndeterminateTintList(ColorStateList.valueOf(accent));
         bar.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
         return bar;
     }
@@ -1135,7 +1140,7 @@ final class Downloads {
 
     private final class TransferRow {
         final DownloadLibrary.Entry entry;
-        final TextView details = GlassUi.label(activity, "", 13, GlassUi.MUTED, false);
+        final TextView details = GlassUi.label(themeContext, "", 13, GlassUi.MUTED, false);
         final ProgressBar bar;
         long bytes = Long.MIN_VALUE;
         long total = Long.MIN_VALUE;
@@ -1148,10 +1153,10 @@ final class Downloads {
             }
             LinearLayout card = card(list);
             card.addView(mediaHeader(entry, details, 3), new LinearLayout.LayoutParams(-1, -2));
-            bar = entry.failed() ? null : whiteProgress(activity, 0x36FFFFFF);
+            bar = entry.failed() ? null : downloadProgress(themeContext, 0x36FFFFFF);
             if (bar != null) {
                 GlassUi.gap(card, 8);
-                card.addView(bar, new LinearLayout.LayoutParams(-1, GlassUi.dp(activity, 5)));
+                card.addView(bar, new LinearLayout.LayoutParams(-1, GlassUi.dp(themeContext, 5)));
             }
             updateProgress(entry);
             GlassUi.gap(card, 8);
@@ -1169,7 +1174,7 @@ final class Downloads {
             } else if (entry.failed() && entry.reason != DownloadManager.ERROR_INSUFFICIENT_SPACE) {
                 transferAction(card, "reload", "Restart download", () -> retry(entry, page));
             }
-            card.addView(GlassUi.pillAction(activity, "close", entry.failed() && entry.id > 0 ? "Remove from list" : "Cancel download",
+            card.addView(GlassUi.pillAction(themeContext, "close", entry.failed() && entry.id > 0 ? "Remove from list" : "Cancel download",
                     false, () -> {
                         if (entry.failed() && entry.id > 0) library.hideFailure(entry.id);
                         else confirmCancel(entry);
@@ -1196,7 +1201,7 @@ final class Downloads {
     }
 
     private void transferAction(LinearLayout card, String icon, String label, Runnable action) {
-        card.addView(GlassUi.pillAction(activity, icon, label, true, action), new LinearLayout.LayoutParams(-1, -2));
+        card.addView(GlassUi.pillAction(themeContext, icon, label, true, action), new LinearLayout.LayoutParams(-1, -2));
         GlassUi.gap(card, 8);
     }
 
@@ -1232,13 +1237,13 @@ final class Downloads {
 
     private void confirmCancel(DownloadLibrary.Entry entry) {
         if (cancelDialog != null && cancelDialog.isShowing()) return;
-        Dialog prompt = GlassUi.sheet(activity, "Cancel this download?", entry.title);
+        Dialog prompt = GlassUi.sheet(themeContext, "Cancel this download?", entry.title);
         cancelDialog = prompt;
         LinearLayout content = GlassUi.content(prompt);
-        content.addView(GlassUi.pillAction(activity, "download", "Keep downloading", true, prompt::dismiss),
+        content.addView(GlassUi.pillAction(themeContext, "download", "Keep downloading", true, prompt::dismiss),
                 new LinearLayout.LayoutParams(-1, -2));
         GlassUi.gap(content, 10);
-        content.addView(GlassUi.pillAction(activity, "close", "Cancel download", false, () -> {
+        content.addView(GlassUi.pillAction(themeContext, "close", "Cancel download", false, () -> {
             prompt.dismiss();
             if (entry.id < 0) {
                 managed.cancel(entry.id);
@@ -1271,15 +1276,15 @@ final class Downloads {
         String warning = deleteFile
                 ? "This permanently deletes the file from your device."
                 : "CineJoy has read-only access. This removes the entry from Downloads and keeps the file.";
-        Dialog prompt = GlassUi.sheet(activity, title, entry.title);
+        Dialog prompt = GlassUi.sheet(themeContext, title, entry.title);
         deleteDialog = prompt;
         LinearLayout content = GlassUi.content(prompt);
-        content.addView(GlassUi.label(activity, warning, 14, GlassUi.MUTED, false));
+        content.addView(GlassUi.label(themeContext, warning, 14, GlassUi.MUTED, false));
         GlassUi.gap(content, 18);
-        content.addView(GlassUi.pillAction(activity, "close", "Keep file", true, prompt::dismiss),
+        content.addView(GlassUi.pillAction(themeContext, "close", "Keep file", true, prompt::dismiss),
                 new LinearLayout.LayoutParams(-1, -2));
         GlassUi.gap(content, 10);
-        content.addView(GlassUi.pillAction(activity, "trash", deleteFile ? "Delete file" : "Remove entry", false, () -> {
+        content.addView(GlassUi.pillAction(themeContext, "trash", deleteFile ? "Delete file" : "Remove entry", false, () -> {
             prompt.dismiss();
             libraryWorker.execute(() -> {
                 boolean removed = library.removeSaved(entry, deleteFile);
@@ -1306,7 +1311,7 @@ final class Downloads {
             return;
         }
         if (playbackChoice != null) playbackChoice.dismiss();
-        Dialog choice = GlassUi.sheet(activity, hasDetails ? "Download details" : entry.title,
+        Dialog choice = GlassUi.sheet(themeContext, hasDetails ? "Download details" : entry.title,
                 hasDetails ? null : fileDetails(entry));
         playbackChoice = choice;
         LinearLayout content = GlassUi.content(choice);
@@ -1316,44 +1321,44 @@ final class Downloads {
         }
         if (!entry.quality().isEmpty()) {
             String dimensions = entry.width + " × " + entry.height + " · " + entry.quality();
-            content.addView(GlassUi.label(activity, dimensions, 13, GlassUi.MUTED, false));
+            content.addView(GlassUi.label(themeContext, dimensions, 13, GlassUi.MUTED, false));
             GlassUi.gap(content, 12);
         }
         long position = progress.position(entry.id, entry.uri);
         String play = entry.playable() ? "Play in CineJoy" : "Try in CineJoy";
         if (position > 0) play = "Resume from " + DownloadLibrary.duration(position);
-        content.addView(GlassUi.pillAction(activity, "play", play, true, () -> {
+        content.addView(GlassUi.pillAction(themeContext, "play", play, true, () -> {
             choice.dismiss();
             DownloadedPlayerActivity.open(activity, entry, false);
         }), new LinearLayout.LayoutParams(-1, -2));
         if (position > 0) {
             GlassUi.gap(content, 10);
-            content.addView(GlassUi.pillAction(activity, "reload", "Start from beginning", false, () -> {
+            content.addView(GlassUi.pillAction(themeContext, "reload", "Start from beginning", false, () -> {
                 choice.dismiss();
                 DownloadedPlayerActivity.open(activity, entry, true);
             }), new LinearLayout.LayoutParams(-1, -2));
         }
         GlassUi.gap(content, 10);
-        content.addView(GlassUi.pillAction(activity, "external", entry.playable() ? "Play in external player" : "Open file",
+        content.addView(GlassUi.pillAction(themeContext, "external", entry.playable() ? "Play in external player" : "Open file",
                 false, () -> {
             choice.dismiss();
             DownloadedPlayerActivity.openExternal(activity, entry.uri, entry.title, entry.mime);
         }), new LinearLayout.LayoutParams(-1, -2));
         GlassUi.gap(content, 10);
-        content.addView(GlassUi.pillAction(activity, "sliders", "Rename download", false, () -> {
+        content.addView(GlassUi.pillAction(themeContext, "sliders", "Rename download", false, () -> {
             choice.dismiss();
             rename(entry);
         }), new LinearLayout.LayoutParams(-1, -2));
         if (entry.id != 0 && (entry.movie == null || !entry.movie.hasDetails())) {
             DownloadMetadata pageDetails = pageMovie;
             GlassUi.gap(content, 10);
-            content.addView(GlassUi.pillAction(activity, "info", "Use CineJoy details", false, () -> {
+            content.addView(GlassUi.pillAction(themeContext, "info", "Use CineJoy details", false, () -> {
                 choice.dismiss();
                 attachMovie(entry, pageDetails);
             }), new LinearLayout.LayoutParams(-1, -2));
         }
         GlassUi.gap(content, 10);
-        content.addView(GlassUi.pillAction(activity, "trash", "Delete or remove download", false, () -> {
+        content.addView(GlassUi.pillAction(themeContext, "trash", "Delete or remove download", false, () -> {
             choice.dismiss();
             requestRemoval(entry);
         }), new LinearLayout.LayoutParams(-1, -2));
@@ -1381,10 +1386,10 @@ final class Downloads {
     }
 
     private void rename(DownloadLibrary.Entry entry) {
-        Dialog form = GlassUi.sheet(activity, "Rename download", null);
+        Dialog form = GlassUi.sheet(themeContext, "Rename download", null);
         playbackChoice = form;
         LinearLayout content = GlassUi.content(form);
-        EditText title = new EditText(activity);
+        EditText title = new EditText(themeContext);
         title.setSingleLine();
         title.setTextColor(GlassUi.WHITE);
         title.setHintTextColor(GlassUi.MUTED);
@@ -1392,12 +1397,12 @@ final class Downloads {
         title.setContentDescription("New download title");
         title.setFilters(new android.text.InputFilter[]{new android.text.InputFilter.LengthFilter(180)});
         title.setText(entry.movie == null ? DownloadMedia.stem(entry.title) : entry.title);
-        int pad = GlassUi.dp(activity, 14);
+        int pad = GlassUi.dp(themeContext, 14);
         title.setPadding(pad, pad, pad, pad);
-        title.setBackground(GlassUi.surface(activity, 16, false));
+        title.setBackground(GlassUi.surface(themeContext, 16, false));
         content.addView(title, new LinearLayout.LayoutParams(-1, -2));
         GlassUi.gap(content, 12);
-        content.addView(GlassUi.pillAction(activity, "check", "Save title", true, () -> {
+        content.addView(GlassUi.pillAction(themeContext, "check", "Save title", true, () -> {
             String value = title.getText().toString().trim();
             if (value.isEmpty()) {
                 title.setError("Enter a title");

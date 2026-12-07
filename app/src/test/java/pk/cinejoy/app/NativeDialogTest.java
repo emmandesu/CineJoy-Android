@@ -57,8 +57,8 @@ public class NativeDialogTest {
         assertEquals(ViewGroup.LayoutParams.MATCH_PARENT, params.height);
         assertEquals(R.style.CineJoyPageMotion, params.windowAnimations);
         assertEquals(0, params.flags & WindowManager.LayoutParams.FLAG_DIM_BEHIND);
-        int fallbackAlpha = GlassBackdrop.pageTint(false).getAlpha();
-        assertTrue(fallbackAlpha > GlassBackdrop.pageTint(true).getAlpha());
+        int fallbackAlpha = GlassBackdrop.pageTint(activity, false).getAlpha();
+        assertTrue(fallbackAlpha > GlassBackdrop.pageTint(activity, true).getAlpha());
         assertTrue(fallbackAlpha < 255);
     }
 
@@ -78,7 +78,7 @@ public class NativeDialogTest {
     public void downloadProgressDrawsWhiteOnlyAcrossTheCompletedPortion() {
         Activity activity = Robolectric.buildActivity(Activity.class).setup().get();
         int track = 0xFF36363A;
-        ProgressBar bar = Downloads.whiteProgress(activity, track);
+        ProgressBar bar = Downloads.downloadProgress(activity, track);
         bar.setProgress(25);
         bar.measure(View.MeasureSpec.makeMeasureSpec(200, View.MeasureSpec.EXACTLY),
                 View.MeasureSpec.makeMeasureSpec(8, View.MeasureSpec.EXACTLY));
@@ -89,6 +89,24 @@ public class NativeDialogTest {
         assertEquals(GlassUi.WHITE, preview.getPixel(25, 4));
         assertEquals(track, preview.getPixel(100, 4));
         preview.recycle();
+    }
+
+    @Test @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    public void downloadsUseTheSavedPaletteForThePageAndProgress() throws Exception {
+        Activity activity = Robolectric.buildActivity(Activity.class).setup().get();
+        SiteTheme blue = SiteTheme.fromWebsite(new org.json.JSONObject(
+                "{\"themed\":true,\"glass\":false,\"accent\":\"#80bcff\",\"background\":\"#0f2037\"}"));
+        blue.save(activity);
+        SiteTheme restored = SiteTheme.load(activity);
+        assertTrue(blue.sameAs(restored));
+        android.content.Context themed = restored.wrap(activity);
+        Dialog downloads = GlassUi.translucentPage(themed, GlassUi.column(themed));
+        assertEquals(255, downloads.getWindow().getDecorView().getBackground().getAlpha());
+        assertFalse((downloads.getWindow().getAttributes().flags & WindowManager.LayoutParams.FLAG_BLUR_BEHIND) != 0);
+        assertEquals(0xFF80BCFF, Downloads.downloadProgress(themed, 0xFF36363A)
+                .getProgressTintList().getDefaultColor());
+        assertEquals(GlassUi.WHITE, Downloads.downloadProgress(activity, 0xFF36363A)
+                .getProgressTintList().getDefaultColor());
     }
 
     @Test public void overflowFollowsTheAnchorAndFitsAboveWhenSpaceRunsOut() {

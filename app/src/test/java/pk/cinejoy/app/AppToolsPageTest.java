@@ -4,6 +4,7 @@ import android.app.Activity;
 import android.graphics.Bitmap;
 import android.graphics.Canvas;
 import android.graphics.Color;
+import android.graphics.drawable.GradientDrawable;
 import android.os.Looper;
 import android.view.MotionEvent;
 import android.view.View;
@@ -177,6 +178,21 @@ public class AppToolsPageTest {
         assertTrue(toggle.isChecked());
         toggle.performClick();
         assertEquals(AppToolsPage.Action.PLAYER_COOKIES, action);
+    }
+
+    @Test public void appToolsUsesTheSelectedAccentForTabsAndToggles() throws Exception {
+        SiteTheme teal = SiteTheme.fromWebsite(new org.json.JSONObject(
+                "{\"themed\":true,\"glass\":true,\"accent\":\"#56d6bf\",\"background\":\"#102b28\"}"));
+        page = new AppToolsPage(teal.wrap(activity), () -> state, value -> action = value, () -> closed = true);
+        activity.setContentView(page);
+        layout(393, 780);
+
+        ViewGroup tab = (ViewGroup) description(page, "General");
+        GradientDrawable underline = (GradientDrawable) tab.getChildAt(1).getBackground();
+        assertEquals(0xFF56D6BF, underline.getColor().getDefaultColor());
+        Switch toggle = (Switch) description(page, "Allow player cookies");
+        assertEquals(0xFF56D6BF, toggle.getTrackTintList()
+                .getColorForState(new int[]{android.R.attr.state_checked}, 0));
     }
 
     @Test public void refreshingStatusKeepsTheControlsAndScrollPosition() {

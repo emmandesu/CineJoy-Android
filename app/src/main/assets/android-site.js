@@ -5,7 +5,41 @@
   if (window.__cinejoySiteInstalled) return true;
   window.__cinejoySiteInstalled = true;
   const send = value => window.CineJoyNative.postMessage(JSON.stringify(value));
-  let footerObserver, refreshQueued=false, lastMenuTrigger;
+  let footerObserver, themeObserver, colorSample, lastTheme, refreshQueued=false, lastMenuTrigger;
+  function themeColor(value){
+    value=value.trim();
+    if(/^#[0-9a-f]{6}$/i.test(value))return value.toLowerCase();
+    if(/^#[0-9a-f]{3}$/i.test(value))return '#'+Array.from(value.slice(1),c=>c.repeat(2)).join('').toLowerCase();
+    if(!value||!window.CSS?.supports('color',value))return undefined;
+    if(!colorSample){
+      const pixel=document.createElement('canvas');pixel.width=pixel.height=1;
+      colorSample=pixel.getContext('2d',{willReadFrequently:true});
+    }
+    if(!colorSample)return undefined;
+    colorSample.clearRect(0,0,1,1);
+    colorSample.fillStyle='transparent';colorSample.fillStyle=value;
+    colorSample.fillRect(0,0,1,1);
+    const [r,g,b,a]=colorSample.getImageData(0,0,1,1).data;
+    return a?'#'+[r,g,b].map(c=>c.toString(16).padStart(2,'0')).join(''):undefined;
+  }
+  function publishTheme(){
+    const root=document.documentElement;
+    const id=root?.getAttribute('data-theme');
+    // A new or failed page may not have loaded Settings yet. Keep the last known palette.
+    if(!id)return;
+    const themed=id!=='default';
+    const style=themed?getComputedStyle(root):null;
+    const accent=style&&themeColor(style.getPropertyValue('--theme-global-accentA'));
+    if(themed&&!accent)return;
+    const background=style&&themeColor(style.getPropertyValue('--theme-root-bg'));
+    const palette=JSON.stringify({type:'theme',themed,glass:root.getAttribute('data-theme-glass')!=='off',accent,background});
+    if(palette!==lastTheme){lastTheme=palette;window.CineJoyNative.postMessage(palette);}
+  }
+  function watchTheme(){
+    if(!themeObserver)themeObserver=new MutationObserver(publishTheme);
+    themeObserver.observe(document.documentElement,{attributes:true,attributeFilter:['data-theme','data-theme-id','data-theme-glass','style','class']});
+    publishTheme();
+  }
   try { Object.defineProperty(document,'pictureInPictureEnabled',{configurable:true,get:()=>false}); } catch (_) {}
   function hidePip(){
     document.querySelectorAll('video').forEach(v=>{v.disablePictureInPicture=true;});
@@ -160,7 +194,7 @@
     if(!window.document)return;
     const host=document.querySelector('footer');if(!host||host.querySelector('[data-emflo]'))return;
     const section=document.createElement('div');section.setAttribute('data-emflo','');section.style.cssText='text-align:center;padding:20px 18px;color:#999;font:12px/1.6 system-ui';
-    const b=document.createElement('button');b.textContent='App tools';b.style.cssText='border:1px solid #353535;background:#191919;color:#a5ff56;border-radius:24px;padding:12px 22px;margin-bottom:16px';b.onclick=()=>send({type:'tools'});
+    const b=document.createElement('button');b.textContent='App tools';b.style.cssText='border:1px solid #353535;background:#191919;color:var(--theme-global-accentA,#a5ff56);border-radius:24px;padding:12px 22px;margin-bottom:16px';b.onclick=()=>{publishTheme();send({type:'tools'});};
     const p=document.createElement('p');p.textContent='© EMFLO. All rights reserved for this app’s original code and design. Media and third-party assets belong to their respective owners. This app does not host media; availability is provided by CineJoy and external providers.';
     section.append(b,p);host.append(section);
   }
@@ -172,7 +206,7 @@
     const icon=document.createElementNS('http://www.w3.org/2000/svg','svg');icon.setAttribute('viewBox','0 0 24 24');icon.setAttribute('width','22');icon.setAttribute('height','22');icon.setAttribute('fill','none');icon.setAttribute('stroke','currentColor');icon.setAttribute('stroke-width','1.8');icon.setAttribute('stroke-linecap','round');icon.setAttribute('aria-hidden','true');icon.style.flexShrink='0';const sourceIcon=settings.querySelector('svg');if(sourceIcon){const size=getComputedStyle(sourceIcon);if(size.width)icon.style.width=size.width;if(size.height)icon.style.height=size.height;}
     const path=document.createElementNS('http://www.w3.org/2000/svg','path');path.setAttribute('d',drawing);icon.append(path);
     const label=document.createElement('span');label.textContent=title;entry.append(icon,label);
-    entry.addEventListener('click',event=>{event.preventDefault();event.stopImmediatePropagation();lastMenuTrigger=entry;send({type:action,movie:action==='downloads'?movieMetadata():undefined});});
+    entry.addEventListener('click',event=>{event.preventDefault();event.stopImmediatePropagation();lastMenuTrigger=entry;publishTheme();send({type:action,movie:action==='downloads'?movieMetadata():undefined});});
     entry.addEventListener('pointerenter',()=>entry.style.background='rgba(255,255,255,.08)');entry.addEventListener('pointerleave',()=>entry.style.background='transparent');
     entry.addEventListener('focus',()=>entry.style.outline='2px solid currentColor');entry.addEventListener('blur',()=>{entry.style.outline='none';entry.style.background='transparent';});
     return entry;
@@ -207,8 +241,10 @@
     window.addEventListener(event,()=>{if(lastMenuTrigger?.isConnected)lastMenuTrigger.focus({preventScroll:true});});
   function refresh(){refreshQueued=false;hidePip();footer();menuEntry();}
   function queueRefresh(){if(refreshQueued)return;refreshQueued=true;queueMicrotask(refresh);}
-  function ready(){send({type:'ready'});refresh();footerObserver=new MutationObserver(queueRefresh);footerObserver.observe(document.body,{childList:true,subtree:true});}
+  function ready(){send({type:'ready'});watchTheme();refresh();footerObserver=new MutationObserver(queueRefresh);footerObserver.observe(document.body,{childList:true,subtree:true});}
   if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',ready,{once:true});else ready();
-  window.addEventListener('pagehide',()=>{if(footerObserver)footerObserver.disconnect();});
+  window.addEventListener('load',publishTheme,{once:true});
+  window.addEventListener('pageshow',event=>{if(event.persisted){lastTheme=undefined;watchTheme();}});
+  window.addEventListener('pagehide',()=>{if(footerObserver)footerObserver.disconnect();if(themeObserver)themeObserver.disconnect();});
   return true;
 })();

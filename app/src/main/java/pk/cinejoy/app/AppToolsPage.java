@@ -72,8 +72,9 @@ final class AppToolsPage extends LinearLayout {
         this.command = command;
         inter = getResources().getFont(R.font.inter);
         setOrientation(VERTICAL);
-        setBackground(GlassBackdrop.pageTint(false));
+        setBackground(GlassBackdrop.pageTint(context, false));
         setClickable(true);
+        SiteTheme theme = SiteTheme.of(context);
         if (Build.VERSION.SDK_INT >= 28) setAccessibilityPaneTitle("App tools");
 
         LinearLayout header = GlassUi.row(context);
@@ -94,8 +95,8 @@ final class AppToolsPage extends LinearLayout {
         dock.setHorizontalScrollBarEnabled(false);
         dock.setOverScrollMode(OVER_SCROLL_NEVER);
         dock.setElevation(dp(4));
-        dockSurface = rounded(0xDC141617, 16);
-        dockSurface.setStroke(dp(1), 0x25FFFFFF);
+        dockSurface = rounded(theme.surface(0xDC141617), 16);
+        dockSurface.setStroke(dp(1), theme.border(0x25FFFFFF));
         dockSurface.setAlpha(0);
         dock.setBackground(dockSurface);
         tabs = GlassUi.row(context);
@@ -122,7 +123,7 @@ final class AppToolsPage extends LinearLayout {
             tabLabel.setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS);
             tab.addView(tabLabel, new FrameLayout.LayoutParams(-1, -2, Gravity.CENTER));
             View indicator = new View(context);
-            indicator.setBackground(rounded(GlassUi.WHITE, 1));
+            indicator.setBackground(rounded(theme.highlight(GlassUi.WHITE), 1));
             FrameLayout.LayoutParams indicatorSize = new FrameLayout.LayoutParams(-1, dp(2), Gravity.BOTTOM);
             indicatorSize.setMarginStart(dp(12));
             indicatorSize.setMarginEnd(dp(12));

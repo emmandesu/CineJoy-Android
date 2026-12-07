@@ -19,6 +19,7 @@ final class DownloadStorageView extends LinearLayout {
     DownloadStorageView(Context context) {
         super(context);
         setOrientation(VERTICAL);
+        int accent = SiteTheme.of(context).highlight(GlassUi.WHITE);
         int horizontal = GlassUi.dp(context, 14);
         int vertical = GlassUi.dp(context, 11);
         setPadding(horizontal, vertical, horizontal, vertical);
@@ -49,7 +50,7 @@ final class DownloadStorageView extends LinearLayout {
                     float cineJoyWidth = getWidth() * ((float) storage.cineJoy / storage.total);
                     paint.setColor(OTHER_USED);
                     canvas.drawRect(0, 0, usedWidth, getHeight(), paint);
-                    paint.setColor(GlassUi.WHITE);
+                    paint.setColor(accent);
                     canvas.drawRect(0, 0, cineJoyWidth, getHeight(), paint);
                 }
                 canvas.restore();
@@ -60,7 +61,7 @@ final class DownloadStorageView extends LinearLayout {
         GlassUi.gap(this, 8);
         LinearLayout legend = GlassUi.row(context);
         cineJoy = GlassUi.label(context, "CineJoy", 12, GlassUi.MUTED, false);
-        legend.addView(key(context, GlassUi.WHITE, cineJoy), new LayoutParams(0, -2, 1));
+        legend.addView(key(context, accent, cineJoy), new LayoutParams(0, -2, 1));
         legend.addView(key(context, OTHER_USED, GlassUi.label(context, "Other used", 12, GlassUi.MUTED, false)));
         addView(legend);
     }

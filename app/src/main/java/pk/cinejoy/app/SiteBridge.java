@@ -15,6 +15,7 @@ final class SiteBridge {
         void downloadIntent(boolean active,DownloadMetadata movie);
         void externalLink(String url);
         void popupAttempt(String url);
+        void theme(SiteTheme palette);
         void tools();
         void downloads(DownloadMetadata movie);
     }
@@ -34,6 +35,10 @@ final class SiteBridge {
                 JSONObject json=new JSONObject(data);String type=json.optString("type");
                 switch(type){
                     case "ready":status="Connected · "+(early()?"document start":"page fallback");break;
+                    case "theme":
+                        SiteTheme palette = SiteTheme.fromWebsite(json);
+                        if (palette != null) listener.theme(palette);
+                        break;
                     // Android's committed URL can lag behind the SPA route. The listener above
                     // already verifies the real top-frame origin of this snapshot.
                     case "download":listener.download(json.optString("url"),json.optString("name"),DownloadMetadata.fromTrustedPage(json.optJSONObject("movie")));break;

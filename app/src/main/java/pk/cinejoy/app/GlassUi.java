@@ -5,6 +5,7 @@ import android.app.Dialog;
 import android.content.Context;
 import android.content.res.ColorStateList;
 import android.graphics.*;
+import android.graphics.drawable.ColorDrawable;
 import android.graphics.drawable.Drawable;
 import android.graphics.drawable.GradientDrawable;
 import android.graphics.drawable.RippleDrawable;
@@ -28,8 +29,18 @@ final class GlassUi {
     static LinearLayout column(Context c){LinearLayout v=new LinearLayout(c);v.setOrientation(LinearLayout.VERTICAL);return v;}
     static LinearLayout row(Context c){LinearLayout v=new LinearLayout(c);v.setOrientation(LinearLayout.HORIZONTAL);v.setGravity(Gravity.CENTER_VERTICAL);return v;}
     static void gap(LinearLayout parent,int height){View v=new View(parent.getContext());parent.addView(v,new LinearLayout.LayoutParams(1,dp(parent.getContext(),height)));}
-    static Drawable surface(Context c,int radius,boolean accent){GradientDrawable background=new GradientDrawable();background.setColor(accent?WHITE:CARD);background.setCornerRadius(dp(c,radius));background.setStroke(dp(c,1),accent?WHITE:BORDER);return background;}
+    static Drawable surface(Context context, int radius, boolean primary) {
+        SiteTheme theme = SiteTheme.of(context);
+        GradientDrawable background = new GradientDrawable();
+        background.setColor(primary ? theme.primary() : theme.surface(CARD));
+        background.setCornerRadius(dp(context, radius));
+        background.setStroke(dp(context, 1), primary ? theme.primary() : theme.border(BORDER));
+        return background;
+    }
     static Drawable backdrop(){return new android.graphics.drawable.ColorDrawable(PAGE);}
+    static Drawable backdrop(Context context) {
+        return new ColorDrawable(SiteTheme.of(context).surface(PAGE));
+    }
     static void tappable(View v,int radius,boolean accent){
         tappable(v, radius, surface(v.getContext(), radius, accent));
     }
@@ -46,7 +57,7 @@ final class GlassUi {
     }
     static View action(Context c,String glyph,String title,boolean primary,Runnable action){
         LinearLayout b=row(c);b.setGravity(Gravity.CENTER);b.setPadding(dp(c,12),dp(c,9),dp(c,12),dp(c,9));b.setMinimumHeight(dp(c,48));tappable(b,10,primary);
-        int color=primary?PAGE:WHITE;View i=icon(c,glyph,color);b.addView(i,new LinearLayout.LayoutParams(dp(c,17),dp(c,17)));
+        int color=primary?SiteTheme.of(c).primaryInk():WHITE;View i=icon(c,glyph,color);b.addView(i,new LinearLayout.LayoutParams(dp(c,17),dp(c,17)));
         TextView t=label(c,title,14,color,true);LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(-2,-2);lp.setMarginStart(dp(c,8));b.addView(t,lp);
         b.setContentDescription(title);b.setOnClickListener(v->action.run());return b;
     }
@@ -62,7 +73,8 @@ final class GlassUi {
         item.setSelected(selected);
         item.setFocusable(true);
         item.setContentDescription(title);
-        int tint = selected ? GREEN : MUTED;
+        int accent = SiteTheme.of(context).highlight(GREEN);
+        int tint = selected ? accent : MUTED;
         item.addView(icon(context, glyph, tint), new LinearLayout.LayoutParams(dp(context, 17), dp(context, 17)));
         TextView text = label(context, title, 14, WHITE, selected);
         LinearLayout.LayoutParams titleSize = new LinearLayout.LayoutParams(0, -2, 1);
@@ -70,10 +82,10 @@ final class GlassUi {
         titleSize.setMarginEnd(dp(context, 8));
         item.addView(text, titleSize);
         if (selected) {
-            item.addView(icon(context, "check", GREEN), new LinearLayout.LayoutParams(dp(context, 16), dp(context, 16)));
+            item.addView(icon(context, "check", accent), new LinearLayout.LayoutParams(dp(context, 16), dp(context, 16)));
         }
         GradientDrawable background = new GradientDrawable();
-        background.setColor(selected ? 0x2095FF50 : Color.TRANSPARENT);
+        background.setColor(selected ? (0x20000000 | (accent & 0x00FFFFFF)) : Color.TRANSPARENT);
         background.setCornerRadius(dp(context, 8));
         GradientDrawable mask = new GradientDrawable();
         mask.setColor(Color.WHITE);
@@ -82,27 +94,27 @@ final class GlassUi {
         item.setOnClickListener(view -> action.run());
         return item;
     }
-    static Dialog fullPage(Activity activity, View content) {
+    static Dialog fullPage(Context activity, View content) {
         return fullPage(activity, content, false);
     }
 
-    static Dialog translucentPage(Activity activity, View content) {
+    static Dialog translucentPage(Context activity, View content) {
         return fullPage(activity, content, true);
     }
 
-    private static Dialog fullPage(Activity activity, View content, boolean translucent) {
+    private static Dialog fullPage(Context activity, View content, boolean translucent) {
         Dialog dialog = new Dialog(activity, R.style.Theme_CineJoy_GlassDialog);
         dialog.requestWindowFeature(Window.FEATURE_NO_TITLE);
         dialog.setContentView(content);
         Window window = dialog.getWindow();
         if (translucent) GlassBackdrop.page(window);
-        else window.setBackgroundDrawable(backdrop());
+        else window.setBackgroundDrawable(backdrop(activity));
         window.clearFlags(WindowManager.LayoutParams.FLAG_DIM_BEHIND);
         window.setLayout(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT);
         window.setWindowAnimations(R.style.CineJoyPageMotion);
         return dialog;
     }
-    static Dialog dropdown(Activity activity, View anchor, View content, int maxWidthDp) {
+    static Dialog dropdown(Context activity, View anchor, View content, int maxWidthDp) {
         Dialog dialog = new Dialog(activity, R.style.Theme_CineJoy_GlassDialog);
         dialog.requestWindowFeature(Window.FEATURE_NO_TITLE);
         dialog.setCanceledOnTouchOutside(true);
@@ -205,7 +217,7 @@ final class GlassUi {
         gap(stack,7);TextView note=label(a,"Not affiliated with CineJoy",11,MUTED,false);note.setGravity(Gravity.CENTER);stack.addView(note);
         TextView legal=label(a,"Copyright & media disclaimer  ›",11,0xFF9AAEA0,false);legal.setGravity(Gravity.CENTER);legal.setPadding(dp(a,16),dp(a,14),dp(a,16),dp(a,14));legal.setMinimumHeight(dp(a,44));legal.setOnClickListener(v->about.run());legal.setFocusable(true);stack.addView(legal);return screen;
     }
-    static Dialog sheet(Activity activity, String title, String subtitle) {
+    static Dialog sheet(Context activity, String title, String subtitle) {
         Dialog dialog = new Dialog(activity, R.style.Theme_CineJoy_GlassDialog);
         dialog.requestWindowFeature(Window.FEATURE_NO_TITLE);
         LinearLayout panel = column(activity);
@@ -279,7 +291,8 @@ final class GlassUi {
     static void styleToggle(Switch toggle){
         toggle.setTextSize(14);toggle.setTextColor(WHITE);toggle.setTypeface(Typeface.create("sans-serif",Typeface.NORMAL));
         toggle.setThumbTintList(ColorStateList.valueOf(Color.WHITE));
-        toggle.setTrackTintList(new ColorStateList(new int[][]{new int[]{android.R.attr.state_checked},new int[]{}},new int[]{0xFF3F8A1D,0xFF454545}));
+        int checked = SiteTheme.of(toggle.getContext()).highlight(0xFF3F8A1D);
+        toggle.setTrackTintList(new ColorStateList(new int[][]{new int[]{android.R.attr.state_checked},new int[]{}},new int[]{checked,0xFF454545}));
         toggle.setMinimumHeight(dp(toggle.getContext(),48));
     }
     static void styleChoice(CompoundButton choice){

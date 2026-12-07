@@ -29,8 +29,8 @@ final class GlassBackdrop {
         return enabled;
     }
 
-    static ColorDrawable pageTint(boolean blurred) {
-        return new ColorDrawable(blurred ? PAGE_TINT : PAGE_FALLBACK);
+    static ColorDrawable pageTint(Context context, boolean blurred) {
+        return new ColorDrawable(SiteTheme.of(context).surface(blurred ? PAGE_TINT : PAGE_FALLBACK));
     }
 
     static GradientDrawable card(Context context, int radius) {
@@ -39,9 +39,10 @@ final class GlassBackdrop {
 
     private static GradientDrawable roundedTint(Context context, int radius, int color) {
         GradientDrawable background = new GradientDrawable();
+        SiteTheme theme = SiteTheme.of(context);
         background.setCornerRadius(GlassUi.dp(context, radius));
-        background.setColor(color);
-        background.setStroke(GlassUi.dp(context, 1), 0x24FFFFFF);
+        background.setColor(theme.surface(color));
+        background.setStroke(GlassUi.dp(context, 1), theme.border(0x24FFFFFF));
         return background;
     }
 
@@ -59,18 +60,19 @@ final class GlassBackdrop {
 
     private static void decorate(Window window, int corners, int backdropRadius, int behindRadius) {
         Context context = window.getContext();
+        SiteTheme theme = SiteTheme.of(context);
         boolean sheet = behindRadius != 0;
         Drawable background;
         Consumer<Boolean> tint;
         if (corners == 0) {
-            ColorDrawable layer = pageTint(false);
+            ColorDrawable layer = pageTint(context, false);
             background = layer;
-            tint = blurred -> layer.setColor(blurred ? PAGE_TINT : PAGE_FALLBACK);
+            tint = blurred -> layer.setColor(theme.surface(blurred ? PAGE_TINT : PAGE_FALLBACK));
         } else {
             GradientDrawable layer = roundedTint(context, corners, 0xEB141417);
             background = layer;
             tint = blurred -> {
-                layer.setColor(blurred ? 0xA6141417 : 0xEB141417);
+                layer.setColor(theme.surface(blurred ? 0xA6141417 : 0xEB141417));
                 if (sheet) {
                     float dim = blurred ? .34f : .54f;
                     if (window.getAttributes().dimAmount != dim) window.setDimAmount(dim);
@@ -78,7 +80,7 @@ final class GlassBackdrop {
             };
         }
         window.setBackgroundDrawable(background);
-        if (Build.VERSION.SDK_INT >= 31) {
+        if (Build.VERSION.SDK_INT >= 31 && theme.glass) {
             configureBlur(window, GlassUi.dp(context, backdropRadius), GlassUi.dp(context, behindRadius), tint);
         } else {
             tint.accept(false);

@@ -29,6 +29,32 @@ test('wrong origin and missing bridge are unchanged',()=>{
 test('footer tools opens the native menu and keeps author credit',()=>{
  const f=fixture();try{f.w.document.querySelector('footer button').click();assert.equal(f.messages.some(x=>x.type==='tools'),true);assert.match(f.w.document.querySelector('footer').textContent,/EMFLO/);}finally{f.close();}
 });
+test('native menus get the effective Settings palette, including custom edits and Default',async()=>{
+ const f=fixture('https://cinejoy.pk/settings');
+ try{
+  const root=f.w.document.documentElement;
+  root.setAttribute('data-theme','blue');
+  root.style.setProperty('--theme-root-bg','#18223a');
+  root.style.setProperty('--theme-global-accentA','#68a');
+  f.w.document.querySelector('footer button').click();
+  assert.deepEqual(f.messages.slice(-2),[
+   {type:'theme',themed:true,glass:true,accent:'#6688aa',background:'#18223a'},
+   {type:'tools'}
+  ]);
+  root.setAttribute('data-theme','custom');
+  root.setAttribute('data-theme-glass','off');
+  root.style.setProperty('--theme-global-accentA','#f178b6');
+  await new Promise(r=>setTimeout(r,0));
+  assert.deepEqual(f.messages.at(-1),{type:'theme',themed:true,glass:false,accent:'#f178b6',background:'#18223a'});
+  root.style.setProperty('--theme-global-accentA','#79cda6');
+  await new Promise(r=>setTimeout(r,0));
+  assert.equal(f.messages.at(-1).accent,'#79cda6');
+  root.setAttribute('data-theme','default');
+  root.removeAttribute('data-theme-glass');
+  await new Promise(r=>setTimeout(r,0));
+  assert.deepEqual(f.messages.at(-1),{type:'theme',themed:false,glass:true,accent:null,background:null});
+ }finally{f.close();}
+});
 test('one installation; full HTTPS download URL survives while credentials/unsafe schemes stay out of native',()=>{
  const f=fixture();try{f.w.eval(script);assert.equal(f.listeners.click.length,1);
  const a=f.w.document.createElement('a');a.setAttribute('download','Movie.mkv');a.href='https://files.example/movie.mkv?signature=sample&part=1';f.w.document.body.append(a);assert.equal(f.click(a).stopped,true);assert.deepEqual(f.messages.find(x=>x.type==='download'),{type:'download',url:a.href,name:'Movie.mkv'});
