@@ -3,9 +3,11 @@ package pk.cinejoy.app;
 import android.app.DownloadManager;
 import android.content.Context;
 import android.graphics.Bitmap;
+import androidx.core.content.FileProvider;
 import java.io.ByteArrayOutputStream;
 import java.io.InputStream;
 import java.util.Arrays;
+import java.util.Map;
 import okhttp3.MediaType;
 import okhttp3.OkHttpClient;
 import okhttp3.Protocol;
@@ -15,16 +17,25 @@ import okhttp3.ResponseBody;
 import okio.Buffer;
 import okio.BufferedSource;
 import org.junit.Test;
+import org.junit.Before;
 import org.json.JSONObject;
 import org.junit.runner.RunWith;
 import org.robolectric.RobolectricTestRunner;
 import org.robolectric.RuntimeEnvironment;
 import org.robolectric.annotation.Config;
+import org.robolectric.util.ReflectionHelpers;
 import static org.junit.Assert.*;
 
 @RunWith(RobolectricTestRunner.class)
 @Config(sdk = 28)
 public final class ManagedDownloadsTest {
+    @Before public void resetStorageForEachSandbox() {
+        // Robolectric gives each test a different external-files directory.
+        Map<?, ?> providerPaths = ReflectionHelpers.getStaticField(FileProvider.class, "sCache");
+        providerPaths.clear();
+        ReflectionHelpers.setStaticField(ManagedDownloads.class, "instance", null);
+    }
+
     @Test public void resumedGenericDownloadKeepsItsBytesAndOpensAsDetectedMedia() throws Exception {
         Context app = RuntimeEnvironment.getApplication();
         ManagedDownloads downloads = ManagedDownloads.get(app);
@@ -99,6 +110,42 @@ public final class ManagedDownloadsTest {
         assertThrows(java.io.FileNotFoundException.class,
                 () -> app.getContentResolver().openInputStream(savedUri));
         assertFalse(library.removeSaved(updated, true));
+    }
+
+    @Test public void rateLimitPausesPartialAndQueuedTransfersForOnlyThatProvider() throws Exception {
+        Context app = RuntimeEnvironment.getApplication();
+        ManagedDownloads downloads = ManagedDownloads.get(app);
+        byte[] partial = {1, 2, 3};
+        ManagedDownloads.Job inProgress = downloads.enqueue("https://limited.example/movie", "movie.mp4",
+                "", "video/mp4", "https://cinejoy.pk/", null);
+        assertSame(inProgress, downloads.claim());
+        downloads.transfer(inProgress, new OkHttpClient.Builder().addInterceptor(chain ->
+                response(chain.request(), 200, partial, 10).build()).build());
+        downloads.pause(inProgress.id);
+        assertTrue(downloads.resume(inProgress.id, false));
+        assertSame(inProgress, downloads.claim());
+        downloads.transfer(inProgress, new OkHttpClient.Builder().addInterceptor(chain -> {
+            assertEquals("bytes=3-", chain.request().header("Range"));
+            return response(chain.request(), 429, new byte[0], 0).header("Retry-After", "120").build();
+        }).build());
+        assertEquals(DownloadManager.STATUS_PAUSED, inProgress.state);
+        assertEquals(ManagedDownloads.PROVIDER_WAIT, inProgress.reason);
+        assertTrue(downloads.cooldown(inProgress.id) > System.currentTimeMillis());
+        assertFalse(downloads.resume(inProgress.id, false));
+        assertArrayEquals(partial, contents(app, inProgress));
+
+        ManagedDownloads.Job queued = downloads.enqueue("https://limited.example/another", "another.mp4",
+                "", "video/mp4", "https://cinejoy.pk/", null);
+        ManagedDownloads.Job unrelated = downloads.enqueue("https://other.example/video", "video.mp4",
+                "", "video/mp4", "https://cinejoy.pk/", null);
+        assertSame(unrelated, downloads.claim());
+        assertEquals(DownloadManager.STATUS_PAUSED, queued.state);
+        assertEquals(ManagedDownloads.PROVIDER_WAIT, queued.reason);
+        downloads.transfer(unrelated, new OkHttpClient.Builder().addInterceptor(chain ->
+                response(chain.request(), 410, new byte[0], 0).build()).build());
+        downloads.cancel(unrelated.id);
+        downloads.cancel(queued.id);
+        downloads.cancel(inProgress.id);
     }
 
     private static Response.Builder response(Request request, int code, byte[] data, long size) {

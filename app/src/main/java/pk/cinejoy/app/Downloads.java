@@ -22,6 +22,7 @@ import android.text.TextUtils;
 import android.view.Gravity;
 import android.view.View;
 import android.widget.*;
+import java.io.ByteArrayInputStream;
 import java.io.IOException;
 import java.net.ProtocolException;
 import java.net.Proxy;
@@ -91,6 +92,7 @@ final class Downloads {
             unsupportedDownload();
             return;
         }
+        if (showCooldown(managed.limits.until(url))) return;
         long now = SystemClock.elapsedRealtime();
         if (url.equals(previousUrl) && now - previousTime < 1800) return;
         if (probing || (linkDialog != null && linkDialog.isShowing())) return;
@@ -101,7 +103,7 @@ final class Downloads {
         String referer = DownloadProbe.origin(pageUrl);
         AppDnsResolver resolver = network.snapshot();
         worker.execute(() -> {
-            try (DownloadProbe probe = new DownloadProbe(resolver)) {
+            try (DownloadProbe probe = new DownloadProbe(resolver, managed.limits)) {
                 log.record("INFO", "download", "Checking provider with app DNS · " + LogSanitizer.url(url));
                 DownloadProbe.Result result = probe.resolve(url, agent, referer, this::logResponse);
                 handler.post(() -> {
@@ -114,6 +116,11 @@ final class Downloads {
                     } else {
                         providerPrompt(url, referer, movie);
                     }
+                });
+            } catch (DownloadRateLimit.Waiting wait) {
+                handler.post(() -> {
+                    probing = false;
+                    showCooldown(wait.until);
                 });
             } catch (Exception error) {
                 log.record("WARN", "download", "Link check: " + error.getClass().getSimpleName());
@@ -135,6 +142,7 @@ final class Downloads {
             unsupportedDownload();
             return;
         }
+        if (showCooldown(managed.limits.until(url))) return;
         // WebView has already reached the file through the app's DNS. Avoid another link probe.
         log.record("INFO", "download", "File offered by WebView · " + LogSanitizer.url(url));
         confirm(url, "", agent, disposition, mime, bytes, DownloadProbe.origin(pageUrl), movie);
@@ -171,6 +179,13 @@ final class Downloads {
         lastIssue = message;
         showPrompt("Download link could not be opened", null, message, "external", "Open provider",
                 allowProvider ? () -> provider(url, referer, movie) : null, "Close");
+    }
+
+    private boolean showCooldown(long deadline) {
+        if (deadline <= System.currentTimeMillis()) return false;
+        lastIssue = DownloadRateLimit.message(deadline);
+        showPrompt("Provider rate limited", null, lastIssue, "", "", null, "Close");
+        return true;
     }
 
     private void showPrompt(String title, String subtitle, String detail, String icon,
@@ -255,6 +270,7 @@ final class Downloads {
 
     private void enqueue(String url, String name, String agent, String mime, String referer,
                          DownloadMetadata movie, long replacedId) {
+        if (showCooldown(managed.limits.until(url))) return;
         try {
             if (relinkId < 0 && managed.refreshLink(relinkId, url, agent, referer, movie)) {
                 relinkId = 0;
@@ -351,7 +367,8 @@ final class Downloads {
 
     @SuppressWarnings("SetJavaScriptEnabled")
     private void provider(String url, String referer, DownloadMetadata movie) {
-        if (closed || !NavigationPolicy.https(url)) return;
+        if (closed || !NavigationPolicy.https(url) || !providers.isEmpty()) return;
+        if (showCooldown(managed.limits.until(url))) return;
         WebView web = new WebView(activity);
         web.setBackgroundColor(GlassUi.PAGE);
         WebSettings settings = web.getSettings();
@@ -377,13 +394,15 @@ final class Downloads {
         TextView dns = GlassUi.label(activity, network.status(), 12, GlassUi.MUTED, false);
         addressInfo.addView(dns);
         toolbar.addView(addressInfo, new LinearLayout.LayoutParams(0, -2, 1));
-        toolbar.addView(GlassUi.iconButton(activity, "external", "Open in browser", () -> {
+        View browser = GlassUi.iconButton(activity, "external", "Open in browser", () -> {
             String current = web.getUrl();
+            String address = NavigationPolicy.https(current) ? current : url;
+            if (showCooldown(managed.limits.until(address))) return;
             try {
-                activity.startActivity(new Intent(Intent.ACTION_VIEW,
-                        Uri.parse(NavigationPolicy.https(current) ? current : url)));
+                activity.startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(address)));
             } catch (ActivityNotFoundException ignored) { }
-        }), new LinearLayout.LayoutParams(GlassUi.dp(activity, 44), GlassUi.dp(activity, 44)));
+        });
+        toolbar.addView(browser, new LinearLayout.LayoutParams(GlassUi.dp(activity, 44), GlassUi.dp(activity, 44)));
         content.addView(toolbar);
 
         FrameLayout body = new FrameLayout(activity);
@@ -425,15 +444,61 @@ final class Downloads {
             scrim.setVisibility(View.VISIBLE);
         };
         Runnable slow = () -> failure.accept("The provider is taking longer than expected.");
-        web.setWebViewClient(new WebViewClient() {
+        class ProviderClient extends WebViewClient {
             private boolean failed;
+            private long waitUntil;
+            private String pageRetryAfter;
+            private final Runnable refreshWait = this::updateWait;
+
+            void limit(long deadline) {
+                if (!page.isShowing() || deadline <= System.currentTimeMillis()) return;
+                boolean wasWaiting = waitUntil > 0;
+                waitUntil = Math.max(waitUntil, deadline);
+                failed = true;
+                handler.removeCallbacks(slow);
+                if (!wasWaiting) {
+                    failure.accept(DownloadRateLimit.message(waitUntil));
+                    web.stopLoading();
+                }
+                updateWait();
+            }
+
+            private void updateWait() {
+                handler.removeCallbacks(refreshWait);
+                long remaining = waitUntil - System.currentTimeMillis();
+                String message = DownloadRateLimit.message(waitUntil);
+                if (!TextUtils.equals(status.getText(), message)) status.setText(message);
+                retry.setEnabled(remaining <= 0);
+                browser.setEnabled(remaining <= 0);
+                if (remaining > 0) handler.postDelayed(refreshWait, Math.min(remaining, 5_000));
+            }
 
             @Override public boolean shouldOverrideUrlLoading(WebView view, WebResourceRequest request) {
-                return !NavigationPolicy.https(request.getUrl().toString());
+                String address = request.getUrl().toString();
+                if (!NavigationPolicy.https(address)) return true;
+                long deadline = managed.limits.until(address);
+                if (deadline <= 0) return false;
+                if (request.isForMainFrame()) limit(deadline);
+                return true;
+            }
+
+            @Override public WebResourceResponse shouldInterceptRequest(WebView view, WebResourceRequest request) {
+                long deadline = managed.limits.until(request.getUrl().toString());
+                if (deadline <= 0) return null;
+                if (request.isForMainFrame()) handler.post(() -> limit(deadline));
+                return new WebResourceResponse("text/plain", "UTF-8", 204, "No Content",
+                        Collections.emptyMap(), new ByteArrayInputStream(new byte[0]));
             }
 
             @Override public void onPageStarted(WebView view, String address, Bitmap icon) {
+                long deadline = managed.limits.until(address);
+                if (deadline > 0) {
+                    limit(deadline);
+                    return;
+                }
+                if (waitUntil != 0) return;
                 failed = false;
+                pageRetryAfter = null;
                 dns.setText(network.status());
                 host.setText(Uri.parse(address).getHost());
                 status.setText("Opening provider…");
@@ -451,29 +516,57 @@ final class Downloads {
                 }
             }
 
+            @Override public void onPageFinished(WebView view, String address) {
+                if (waitUntil != 0 || !NavigationPolicy.https(address) || !page.isShowing()) return;
+                String retryAfter = pageRetryAfter;
+                view.evaluateJavascript("(function(){var page=document.querySelector('#cf-error-details');"
+                        + "var text=page ? page.innerText : '';return /\\b1015\\b/.test(text)"
+                        + "&& /you are being rate limited/i.test(text);})()", found -> {
+                    if ("true".equals(found) && page.isShowing() && address.equals(web.getUrl())) {
+                        limit(managed.limits.remember(address, retryAfter));
+                    }
+                });
+            }
+
             @Override public void onReceivedHttpError(WebView view, WebResourceRequest request, WebResourceResponse response) {
-                if (!request.isForMainFrame()) return;
-                failed = true;
-                handler.removeCallbacks(slow);
                 int code = response.getStatusCode();
-                failure.accept(DownloadProbe.serverMessage(code));
-                log.record("WARN", "download-provider", "HTTP " + code + " · "
-                        + LogSanitizer.url(request.getUrl().toString()));
+                String address = request.getUrl().toString();
+                if (code == 429) {
+                    long deadline = managed.limits.remember(address, responseHeader(response, "Retry-After"));
+                    if (request.isForMainFrame() || TextUtils.equals(host.getText(), request.getUrl().getHost())) {
+                        limit(deadline);
+                    }
+                } else if (request.isForMainFrame() && waitUntil == 0) {
+                    failed = true;
+                    pageRetryAfter = responseHeader(response, "Retry-After");
+                    handler.removeCallbacks(slow);
+                    failure.accept(DownloadProbe.serverMessage(code));
+                }
+                if (code == 429 || request.isForMainFrame()) {
+                    log.record("WARN", "download-provider", "HTTP " + code + " · " + LogSanitizer.url(address));
+                }
             }
 
             @Override public void onReceivedError(WebView view, WebResourceRequest request, WebResourceError error) {
-                if (!request.isForMainFrame()) return;
+                if (!request.isForMainFrame() || waitUntil != 0) return;
                 failed = true;
                 handler.removeCallbacks(slow);
                 failure.accept("The provider page could not load.");
                 log.record("WARN", "download-provider", "WebView error " + error.getErrorCode());
             }
-        });
+        }
+        ProviderClient client = new ProviderClient();
+        web.setWebViewClient(client);
         web.setDownloadListener((address, agent, disposition, mime, bytes) -> {
             if (closed || !page.isShowing()) return;
             String current = web.getUrl();
             if (!NavigationPolicy.https(address) || !fileResponse(address, disposition, mime)) {
                 unsupportedDownload();
+                return;
+            }
+            long deadline = Math.max(managed.limits.until(address), managed.limits.until(current));
+            if (deadline > 0) {
+                client.limit(deadline);
                 return;
             }
             page.dismiss();
@@ -483,6 +576,7 @@ final class Downloads {
         page.setOnDismissListener(d -> {
             providers.remove(page);
             handler.removeCallbacks(slow);
+            handler.removeCallbacks(client.refreshWait);
             web.stopLoading();
             web.destroy();
         });
@@ -492,10 +586,24 @@ final class Downloads {
             if (error != null) failure.accept(error);
             else {
                 dns.setText(network.status());
-                handler.postDelayed(slow, 20000);
-                web.loadUrl(url, Collections.singletonMap("Referer", referer));
+                long deadline = managed.limits.until(url);
+                if (deadline > 0) client.limit(deadline);
+                else {
+                    handler.postDelayed(slow, 20000);
+                    web.loadUrl(url, Collections.singletonMap("Referer", referer));
+                }
             }
         });
+    }
+
+    private static String responseHeader(WebResourceResponse response, String name) {
+        Map<String, String> headers = response.getResponseHeaders();
+        if (headers != null) {
+            for (Map.Entry<String, String> header : headers.entrySet()) {
+                if (name.equalsIgnoreCase(header.getKey())) return header.getValue();
+            }
+        }
+        return null;
     }
 
     void show() { show(null, null); }
@@ -1093,6 +1201,7 @@ final class Downloads {
     }
 
     private void resume(long id, boolean restart) {
+        if (showCooldown(managed.cooldown(id))) return;
         if (managed.resume(id, restart)) DownloadService.refresh(activity);
         else Toast.makeText(activity, "The transfer is still stopping. Try again in a moment.", Toast.LENGTH_SHORT).show();
     }

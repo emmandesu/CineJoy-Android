@@ -16,7 +16,7 @@ with zipfile.ZipFile(path) as apk:
     # Catch a stale incremental DEX even when the new manifest/version was packaged.
     for cls in ('AuthPolicy','AuthSession','BrowserLinks','AuthWindow','ReleaseAnnouncement','SubtitleBridge','SubtitlePolicy','LogCoalescer','AppNetwork','AppDnsResolver','LocalDnsProxy','NetworkUi','SiteBridge','PublicResources','PublicResourcePolicy','PopupPolicy','RustCore','StartupGate','StartupSplash','AppToolsPage','WinkingLogoView'):
         assert ('Lpk/cinejoy/app/'+cls+';').encode() in dex,'Missing compiled class: '+cls
-    assert b'1.0.0-emflo' in dex
+    assert b'1.0.1-download-cooldown' in dex
     assert b'Lpk/cinejoy/app/LicenseCredits;' in dex
     assert apk.read('assets/licenses/CineJoy-MIT.txt') == (root/'LICENSE').read_bytes()
     for catalog in ('licenses/android.json', 'licenses/website.json', 'rust-licenses/inventory.json'):
@@ -28,7 +28,7 @@ with zipfile.ZipFile(path) as apk:
     assert b'Lpk/cinejoy/app/DownloadProbe;' in dex
     for cls in ('AppUpdateUi', 'GitHubUpdates'):
         assert ('Lpk/cinejoy/app/'+cls+';').encode() in dex, 'Missing compiled updater class: '+cls
-    for cls in ('DownloadLibrary', 'DownloadMetadata', 'DownloadService', 'ManagedDownloads', 'DownloadRanges', 'DownloadMedia', 'DownloadTransfer', 'DownloadedPlayerActivity'):
+    for cls in ('DownloadLibrary', 'DownloadMetadata', 'DownloadService', 'ManagedDownloads', 'DownloadRanges', 'DownloadRateLimit', 'DownloadMedia', 'DownloadTransfer', 'DownloadedPlayerActivity'):
         assert ('Lpk/cinejoy/app/'+cls+';').encode() in dex, 'Missing download playback class: '+cls
     for cls in ('Media3OfflinePlayer', 'OfflineVideoView', 'OfflinePlayerControls'):
         assert f'Lpk/cinejoy/app/{cls};'.encode() in dex

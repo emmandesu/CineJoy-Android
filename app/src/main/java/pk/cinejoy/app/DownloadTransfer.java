@@ -33,6 +33,7 @@ final class DownloadTransfer {
                 switch (reason) {
                     case ManagedDownloads.USER_PAUSED: return "Paused";
                     case ManagedDownloads.RETRY_PAUSED: return "Connection interrupted · tap Resume";
+                    case ManagedDownloads.PROVIDER_WAIT: return "Provider rate limited · resume later";
                     case ManagedDownloads.CANCELLING: return "Cancelling…";
                     case DownloadManager.PAUSED_WAITING_FOR_NETWORK: return "Waiting for a connection";
                     case DownloadManager.PAUSED_WAITING_TO_RETRY: return "Connection interrupted · retry scheduled";

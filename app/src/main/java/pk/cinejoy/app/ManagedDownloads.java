@@ -41,6 +41,7 @@ final class ManagedDownloads {
     static final int USER_PAUSED = 2001;
     static final int RETRY_PAUSED = 2002;
     static final int CANCELLING = 2003;
+    static final int PROVIDER_WAIT = 2004;
     private static ManagedDownloads instance;
 
     static synchronized ManagedDownloads get(Context context) {
@@ -86,11 +87,13 @@ final class ManagedDownloads {
 
     private final Context context;
     private final SharedPreferences preferences;
+    final DownloadRateLimit limits;
     private final Map<Long, Job> jobs = new LinkedHashMap<>();
     private final Set<Long> repairs = new HashSet<>();
 
     private ManagedDownloads(Context context) {
         this.context = context;
+        limits = new DownloadRateLimit(context);
         preferences = context.getSharedPreferences("managed-downloads", Context.MODE_PRIVATE);
         for (Map.Entry<String, ?> item : preferences.getAll().entrySet()) {
             try {
@@ -102,6 +105,10 @@ final class ManagedDownloads {
                 job.state = saved.optInt("state", DownloadManager.STATUS_PENDING);
                 if (job.state == DownloadManager.STATUS_RUNNING) job.state = DownloadManager.STATUS_PENDING;
                 job.reason = saved.optInt("reason");
+                if (job.state == DownloadManager.STATUS_FAILED && job.reason == 429) {
+                    job.state = DownloadManager.STATUS_PAUSED;
+                    job.reason = PROVIDER_WAIT;
+                }
                 job.bytes = saved.optLong("bytes");
                 job.total = saved.optLong("total", -1);
                 job.tag = saved.optString("etag");
@@ -178,7 +185,14 @@ final class ManagedDownloads {
         for (Job job : jobs.values()) if (job.running) return null;
         for (Job job : new ArrayList<>(jobs.values())) {
             if (job.reason == CANCELLING) remove(job);
-            else if (job.state == DownloadManager.STATUS_PENDING && System.currentTimeMillis() >= job.retryAt) {
+            else if (job.state == DownloadManager.STATUS_PENDING) {
+                long cooldown = limits.until(job.url);
+                if (cooldown > 0) {
+                    job.retryAt = cooldown;
+                    pause(job, PROVIDER_WAIT);
+                    continue;
+                }
+                if (System.currentTimeMillis() < job.retryAt) continue;
                 job.running = true;
                 job.state = DownloadManager.STATUS_RUNNING;
                 job.reason = 0;
@@ -200,6 +214,7 @@ final class ManagedDownloads {
     synchronized boolean resume(long id, boolean restart) {
         Job job = jobs.get(id);
         if (job == null || job.running || job.reason == CANCELLING || job.url.isEmpty()
+                || cooldown(id) > 0
                 || (job.state != DownloadManager.STATUS_PAUSED && job.state != DownloadManager.STATUS_FAILED)) return false;
         job.restart |= restart;
         job.notified = false;
@@ -209,6 +224,13 @@ final class ManagedDownloads {
         job.state = DownloadManager.STATUS_PENDING;
         save(job, true);
         return true;
+    }
+
+    synchronized long cooldown(long id) {
+        Job job = jobs.get(id);
+        if (job == null) return 0;
+        long previous = job.reason == PROVIDER_WAIT && job.retryAt > System.currentTimeMillis() ? job.retryAt : 0;
+        return Math.max(previous, limits.until(job.url));
     }
 
     synchronized boolean refreshLink(long id, String url, String agent, String referrer, DownloadMetadata movie) {
@@ -260,6 +282,7 @@ final class ManagedDownloads {
         AppDnsResolver resolver = new AppDnsResolver(network.mode(), (level, event) -> log.record(level, "app-dns", event));
         OkHttpClient client = new OkHttpClient.Builder().dns(resolver).proxy(Proxy.NO_PROXY)
                 .cookieJar(CookieJar.NO_COOKIES).followRedirects(false).followSslRedirects(false)
+                .retryOnConnectionFailure(false)
                 .connectTimeout(15, TimeUnit.SECONDS).readTimeout(25, TimeUnit.SECONDS).build();
         transfer(job, client);
     }
@@ -270,6 +293,14 @@ final class ManagedDownloads {
         try {
             wake.acquire(TimeUnit.HOURS.toMillis(6));
             write(job, client);
+        } catch (DownloadRateLimit.Waiting wait) {
+            synchronized (this) {
+                if (job.state == DownloadManager.STATUS_RUNNING) {
+                    job.reason = PROVIDER_WAIT;
+                    job.retryAt = wait.until;
+                    job.state = DownloadManager.STATUS_PAUSED;
+                }
+            }
         } catch (TransferError error) {
             synchronized (this) {
                 if (job.state == DownloadManager.STATUS_RUNNING) {
@@ -376,6 +407,7 @@ final class ManagedDownloads {
     private Response connect(Job job, OkHttpClient client, long offset) throws IOException {
         HttpUrl url = DownloadProbe.https(job.url);
         for (int hops = 0; hops <= 16 && url != null; hops++) {
+            limits.check(url);
             Request.Builder request = new Request.Builder().url(url).header("Accept-Encoding", "identity")
                     .header("Referer", DownloadProbe.origin(job.referrer));
             if (job.agent != null && !job.agent.isEmpty()) request.header("User-Agent", job.agent);
@@ -386,6 +418,12 @@ final class ManagedDownloads {
                 job.call = call;
             }
             Response response = call.execute();
+            try {
+                limits.check(response);
+            } catch (IOException blocked) {
+                response.close();
+                throw blocked;
+            }
             if (!DownloadProbe.redirect(response.code())) return response;
             String location = response.header("Location");
             response.close();
