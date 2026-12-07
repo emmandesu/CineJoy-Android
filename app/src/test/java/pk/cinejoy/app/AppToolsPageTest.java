@@ -7,11 +7,13 @@ import android.os.Looper;
 import android.view.MotionEvent;
 import android.view.View;
 import android.view.ViewGroup;
+import android.widget.ScrollView;
 import android.widget.Switch;
 import android.widget.TextView;
 
 import java.io.File;
 import java.io.FileOutputStream;
+import java.util.concurrent.TimeUnit;
 
 import org.junit.After;
 import org.junit.Before;
@@ -41,11 +43,13 @@ public class AppToolsPageTest {
     private AppToolsPage page;
     private AppToolsPage.Action action;
     private boolean closed;
+    private AppToolsPage.State state;
 
     @Before public void setup() {
         activity = Robolectric.buildActivity(Activity.class).setup().get();
         activity.setTheme(R.style.Theme_CineJoy);
-        page = new AppToolsPage(activity, () -> new AppToolsPage.State(true, false, "System DNS"),
+        state = new AppToolsPage.State(true, false, "System DNS");
+        page = new AppToolsPage(activity, () -> state,
                 value -> action = value, () -> closed = true);
         activity.setContentView(page);
         layout(393, 780);
@@ -68,6 +72,24 @@ public class AppToolsPageTest {
         assertNotNull(text(page, "Diagnostics"));
         assertNull(description(page, "Diagnostics"));
         assertEquals(1, textCount(page, "Connection details"));
+        finishScroll();
+        assertEquals(sectionTop(1), scroll().getScrollY());
+        assertEquals(1, page.selectedTab());
+    }
+
+    @Test public void scrollingThroughTheGroupsUpdatesThePinnedTabsInBothDirections() {
+        View tab = description(page, "Connection");
+        int pinnedTop = tab.getTop();
+        scroll().scrollTo(0, sectionTop(1));
+        assertTrue(tab.isSelected());
+        scroll().scrollTo(0, sectionTop(2));
+        assertEquals(sectionTop(2), scroll().getScrollY());
+        assertTrue(description(page, "About").isSelected());
+        scroll().scrollTo(0, sectionTop(1));
+        assertTrue(tab.isSelected());
+        scroll().scrollTo(0, 0);
+        assertTrue(description(page, "General").isSelected());
+        assertEquals(pinnedTop, tab.getTop());
     }
 
     @Test public void eachActionOpensItsExistingTool() {
@@ -113,6 +135,7 @@ public class AppToolsPageTest {
     @Test public void verticalScrollAndShortHorizontalMovementKeepTheTab() {
         page.select(1);
         layout(320, 360);
+        finishScroll();
         swipe(157, 224, 165, 137);
         assertEquals(1, page.selectedTab());
         swipe(180, 188, 155, 190);
@@ -148,14 +171,20 @@ public class AppToolsPageTest {
         assertEquals(AppToolsPage.Action.PLAYER_COOKIES, action);
     }
 
-    @Test public void unchangedStateKeepsTheControlsInPlace() {
+    @Test public void refreshingStatusKeepsTheControlsAndScrollPosition() {
         page.select(1);
-        View control = description(page, "Allow player cookies");
+        finishScroll();
+        int currentScroll = scroll().getScrollY();
+        Switch control = (Switch) description(page, "Allow player cookies");
+        state = new AppToolsPage.State(false, true, "Cloudflare DNS over HTTPS");
         page.refresh();
-        page.select(1);
-        assertNotNull(control);
+        assertEquals(currentScroll, scroll().getScrollY());
         assertEquals(1, page.selectedTab());
         assertSame(control, description(page, "Allow player cookies"));
+        assertFalse(control.isChecked());
+        assertNotNull(text(page, "Cloudflare DNS over HTTPS"));
+        assertNotNull(text(page, "Recording on"));
+        assertNull(action);
     }
 
     @Test public void layoutFitsSmallAndLandscapeScreensWithLargeText() {
@@ -178,10 +207,13 @@ public class AppToolsPageTest {
         for (int tab = 0; tab < 3; tab++) {
             page.select(tab);
             layout(393, 780);
+            finishScroll();
+            assertEquals(sectionTop(tab), scroll().getScrollY());
             File dir = new File("build/reports/ui-preview");
             dir.mkdirs();
             Bitmap bitmap = Bitmap.createBitmap(page.getWidth(), page.getHeight(), Bitmap.Config.ARGB_8888);
             page.draw(new Canvas(bitmap));
+            assertEquals(sectionTop(tab), scroll().getScrollY());
             try (FileOutputStream out = new FileOutputStream(new File(dir, "app-tools-" + tab + ".png"))) {
                 bitmap.compress(Bitmap.CompressFormat.PNG, 100, out);
             }
@@ -198,12 +230,24 @@ public class AppToolsPageTest {
         shadowOf(Looper.getMainLooper()).idle();
     }
 
+    private ScrollView scroll() {
+        return (ScrollView) ((ViewGroup) page.getChildAt(3)).getChildAt(0);
+    }
+
+    private int sectionTop(int index) {
+        return ((ViewGroup) scroll().getChildAt(0)).getChildAt(index).getTop();
+    }
+
+    private void finishScroll() {
+        shadowOf(Looper.getMainLooper()).idleFor(350, TimeUnit.MILLISECONDS);
+    }
+
     private void swipe(float startX, float startY, float endX, float endY) {
         touch(0, MotionEvent.ACTION_DOWN, startX, startY);
         touch(80, MotionEvent.ACTION_MOVE, (startX + endX) / 2, (startY + endY) / 2);
         touch(140, MotionEvent.ACTION_MOVE, endX, endY);
         touch(180, MotionEvent.ACTION_UP, endX, endY);
-        shadowOf(Looper.getMainLooper()).idle();
+        finishScroll();
     }
 
     private void touch(long time, int kind, float x, float y) {
