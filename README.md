@@ -19,7 +19,6 @@ Version 1.0.0 uses `pk.cinejoy.emflo` and installs separately from earlier CineJ
 - Bundled website assets with updates and rollback
 - In-app APK updates from GitHub
 - App tools for sharing or reloading pages, checking connection details, and exporting logs
-- A winking CineJoy logo at startup
 
 ## Build from source
 
