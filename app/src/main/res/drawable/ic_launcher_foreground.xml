@@ -1,1 +1,7 @@
-<inset xmlns:android="http://schemas.android.com/apk/res/android" android:drawable="@drawable/site_icon" android:insetLeft="24dp" android:insetTop="24dp" android:insetRight="24dp" android:insetBottom="24dp" />
+<!-- Center the clapperboard face and compensate for the hat's overhang. -->
+<inset xmlns:android="http://schemas.android.com/apk/res/android"
+    android:drawable="@drawable/holiday_logo"
+    android:insetLeft="26.8%"
+    android:insetRight="17.2%"
+    android:insetTop="18.6%"
+    android:insetBottom="25.4%" />

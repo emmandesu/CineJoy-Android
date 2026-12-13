@@ -14,7 +14,7 @@ import android.widget.*;
 
 /** Local release notes, shown only after the frontend is ready. No network or player changes. */
 final class ReleaseAnnouncement {
-    static final String RELEASE="1.1.0-you-menu";
+    static final String RELEASE="1.1.1-holiday";
     static final String HIDDEN="hide-"+RELEASE;
     private final Activity activity;
     private final SharedPreferences prefs;
@@ -55,7 +55,7 @@ final class ReleaseAnnouncement {
     private void show(boolean autoClose){
         if(isShowing())dialog.dismiss();shown=true;automatic=autoClose;remaining=10000;
         Dialog d=GlassUi.sheet(activity,"CineJoy "+BuildConfig.VERSION_NAME,"WHAT’S NEW");dialog=d;LinearLayout c=GlassUi.content(d);
-        LinearLayout author=GlassUi.row(activity);ImageView logo=new ImageView(activity);logo.setImageResource(R.drawable.site_icon);author.addView(logo,new LinearLayout.LayoutParams(GlassUi.dp(activity,38),GlassUi.dp(activity,38)));
+        LinearLayout author=GlassUi.row(activity);ImageView logo=new ImageView(activity);logo.setImageResource(R.drawable.holiday_logo);author.addView(logo,new LinearLayout.LayoutParams(GlassUi.dp(activity,38),GlassUi.dp(activity,38)));
         TextView credit=GlassUi.label(activity,GlassUi.ATTRIBUTION,13,GlassUi.WHITE,true);credit.setLineSpacing(GlassUi.dp(activity,5),1);LinearLayout.LayoutParams authorText=new LinearLayout.LayoutParams(0,-2,1);authorText.leftMargin=GlassUi.dp(activity,13);author.addView(credit,authorText);c.addView(author,new LinearLayout.LayoutParams(-1,-2));GlassUi.gap(c,12);
         LinearLayout timer=GlassUi.row(activity);countdown=GlassUi.label(activity,"",12,GlassUi.MUTED,false);timer.addView(countdown,new LinearLayout.LayoutParams(0,-2,1));
         TextView stay=GlassUi.label(activity,"Keep open",13,GlassUi.GREEN,true);stay.setGravity(Gravity.CENTER);stay.setPadding(GlassUi.dp(activity,14),0,GlassUi.dp(activity,14),0);stay.setMinHeight(GlassUi.dp(activity,44));GlassUi.tappable(stay,22,false);keepOpen=stay;
@@ -64,9 +64,8 @@ final class ReleaseAnnouncement {
         CheckBox hide=new CheckBox(activity);hide.setText("Don’t show this announcement again");hide.setTextSize(13);hide.setTextColor(GlassUi.WHITE);GlassUi.styleChoice(hide);hide.setMinHeight(GlassUi.dp(activity,48));hide.setChecked(prefs.getBoolean(HIDDEN,false));
         hide.setOnCheckedChangeListener((button,checked)->prefs.edit().putBoolean(HIDDEN,checked).apply());c.addView(hide,new LinearLayout.LayoutParams(-1,-2));GlassUi.gap(c,10);
         LinearLayout features=GlassUi.column(activity);features.setPadding(GlassUi.dp(activity,16),GlassUi.dp(activity,16),GlassUi.dp(activity,16),GlassUi.dp(activity,16));features.setBackground(GlassUi.surface(activity,24,false));
-        feature(features,"grid","You menu","Find App tools and Downloads beside Settings.");
-        feature(features,"menu","Updated menus","Swipe down from the top of a sheet to close it.");
-        feature(features,"shield","Security","Improved DNS checks and privacy in diagnostic logs.");
+        feature(features,"grid","Christmas icon","The CineJoy clapperboard now wears a Santa hat.");
+        feature(features,"home","Winter startup screen","Snow falls as CineJoy loads. The Christmas lights glow when the home screen is ready.");
         c.addView(features,new LinearLayout.LayoutParams(-1,-2));GlassUi.gap(c,18);
         c.addView(GlassUi.label(activity,"© EMFLO. All rights reserved for this app’s original code and design. This app does not host media. Third-party content belongs to its respective owners.",11,GlassUi.MUTED,false));GlassUi.gap(c,12);
         c.addView(GlassUi.action(activity,"check","Close announcement",true,d::dismiss),new LinearLayout.LayoutParams(-1,-2));

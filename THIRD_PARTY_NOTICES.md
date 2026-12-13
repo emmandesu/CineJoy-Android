@@ -2,9 +2,12 @@
 
 ## CineJoy website assets
 
-The locally generated frontend snapshot in `app/src/main/assets/site/` and the downloaded launcher
+The locally generated frontend snapshot in `app/src/main/assets/site/` and the downloaded website
 artwork in `app/src/main/res/drawable-nodpi/site_icon.png` originate from https://cinejoy.pk/.
-The icon source is https://cinejoy.pk/pwa-512.png. Use `tools/sync_website.py` to prepare a fresh local copy.
+The website icon source is https://cinejoy.pk/pwa-512.png.
+The Android launcher and startup screen use the white CineJoy logomark and pixel-art
+Santa hat from the website header. The startup lights and snow follow the homepage design.
+Use `tools/sync_website.py` to prepare a fresh local copy.
 Original entry HTML, service-worker inventory and file hashes are retained in the local snapshot. The generated website snapshot is excluded from Git.
 
 These assets, trademarks and their embedded upstream components belong to their respective

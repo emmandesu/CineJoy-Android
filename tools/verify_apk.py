@@ -14,9 +14,9 @@ with zipfile.ZipFile(path) as apk:
         assert apk.read('assets/'+script)==(root/'app/src/main/assets'/script).read_bytes()
     dex=b''.join(apk.read(name) for name in apk.namelist() if name.endswith('.dex'))
     # Catch a stale incremental DEX even when the new manifest/version was packaged.
-    for cls in ('AuthPolicy','AuthSession','BrowserLinks','AuthWindow','ReleaseAnnouncement','SubtitleBridge','SubtitlePolicy','LogCoalescer','AppNetwork','AppDnsResolver','LocalDnsProxy','NetworkUi','SiteBridge','PublicResources','PublicResourcePolicy','PopupPolicy','RustCore','StartupGate','StartupSplash','AppToolsPage','WinkingLogoView'):
+    for cls in ('AuthPolicy','AuthSession','BrowserLinks','AuthWindow','ReleaseAnnouncement','SubtitleBridge','SubtitlePolicy','LogCoalescer','AppNetwork','AppDnsResolver','LocalDnsProxy','NetworkUi','SiteBridge','PublicResources','PublicResourcePolicy','PopupPolicy','RustCore','StartupGate','StartupSplash','HolidayLights','HolidayBackdrop','AppToolsPage','WinkingLogoView'):
         assert ('Lpk/cinejoy/app/'+cls+';').encode() in dex,'Missing compiled class: '+cls
-    assert b'1.1.0-you-menu' in dex
+    assert b'1.1.1-holiday' in dex
     assert b'Lpk/cinejoy/app/LicenseCredits;' in dex
     assert apk.read('assets/licenses/CineJoy-MIT.txt') == (root/'LICENSE').read_bytes()
     for catalog in ('licenses/android.json', 'licenses/website.json', 'rust-licenses/inventory.json'):

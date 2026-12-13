@@ -10,8 +10,11 @@ import android.widget.ImageView;
 /** CineJoy's original SVG paths and loading animation, rendered as a native vector. */
 final class WinkingLogoView extends ImageView {
     WinkingLogoView(Context context){
+        this(context, R.drawable.splash_winking_logo);
+    }
+    WinkingLogoView(Context context, int animationResource){
         super(context);
-        setImageResource(R.drawable.splash_winking_logo);
+        setImageResource(animationResource);
         setScaleType(ScaleType.FIT_CENTER);
         setContentDescription("CineJoy");
     }

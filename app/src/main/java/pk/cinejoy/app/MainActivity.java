@@ -224,6 +224,10 @@ public class MainActivity extends Activity implements SiteTheme.Source {
             }
         });
         web.setWebChromeClient(new WebChromeClient(){
+            @Override public void onProgressChanged(WebView view,int percent){
+                if(!destroyed && view==web && !startup.complete() && startup.current(loadGeneration))
+                    loading.progress(percent);
+            }
             @Override public void onShowCustomView(View view,CustomViewCallback callback){showFullscreen(view,callback);}
             @Override public void onHideCustomView(){hideFullscreen();}
             @Override public boolean onConsoleMessage(ConsoleMessage message){
