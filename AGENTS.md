@@ -1,0 +1,20 @@
+# CineJoy Android source index
+
+Use this map to find the code for the feature being changed. Paths in the Android column are relative to `app/src/main/java/pk/cinejoy/app/`.
+
+| Feature | Android | Other entry points and checks |
+| --- | --- | --- |
+| You menu and native shortcuts | `SiteBridge.java`, `MainActivity.java` | `app/src/main/assets/android-site.js` builds the shortcuts. `tests/site.test.cjs` covers menu lifecycle events. `tests/menu.browser.cjs` opens the bundled site in Chromium. |
+| App tools and theme | `AppToolsPage.java`, `SiteTheme.java`, `GlassUi.java` | The theme message originates in `android-site.js`. |
+| Download list and transfers | `Downloads.java`, `DownloadLibrary.java`, `DownloadService.java`, `DownloadTransfer.java` | `native/src/downloads.rs` handles Rust download logic. |
+| Offline player and controls | `DownloadedPlayerActivity.java`, `Media3OfflinePlayer.java`, `OfflinePlayerControls.java` | `PlaybackProgress.java` stores playback position. |
+| Startup and artwork | `StartupGate.java`, `StartupSplash.java`, `HolidayBackdrop.java`, `HolidayLights.java` | Launcher and splash drawables live in `app/src/main/res/drawable/`. |
+| Release version and updates | `ReleaseAnnouncement.java`, `GitHubUpdates.java` | `app/build.gradle` defines the Android version. `tools/verify_apk.py` checks the package. `tools/package_abi_release.py` creates and checks the per-architecture APKs. |
+
+## Find changes since a release
+
+Run `git tag --list 'v*' --sort=-version:refname` to find a comparison point. Use `git diff --name-status <tag>..HEAD` to list committed changes and `git status --short` for work in progress. To trace one feature, use `git log --oneline -- <path>` with a path from the table.
+
+## 1.1.2 menu fix
+
+In `android-site.js`, start at `watchMenus` for sheet mounting and page restoration, `mobileMenus` for repairing shortcut order and click handlers, and `menuButton` for the native action. The regression tests cover late sheet labels, cloned controls, body replacement and returning from native screens. The browser check reopens the menu five times at each viewport and activates both actions.

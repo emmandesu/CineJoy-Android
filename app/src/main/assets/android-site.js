@@ -5,7 +5,7 @@
   if (window.__cinejoySiteInstalled) return true;
   window.__cinejoySiteInstalled = true;
   const send = value => window.CineJoyNative.postMessage(JSON.stringify(value));
-  let footerObserver, themeObserver, colorSample, lastTheme, refreshQueued=false, lastMenuTrigger;
+  let menuObserver, themeObserver, colorSample, lastTheme, refreshQueued=false, lastMenuTrigger;
   function themeColor(value){
     value=value.trim();
     if(/^#[0-9a-f]{6}$/i.test(value))return value.toLowerCase();
@@ -162,6 +162,8 @@
     // Do not let a later Play/settings tap inherit a previous Download gesture.
     if(downloadUntil){downloadUntil=0;downloadMovie=undefined;send({type:'download-intent',active:false});}
     const button=event.target.closest('button,[role="button"]');
+    // Recheck after the site's tap handler even if it reuses a cached sheet.
+    if(button?.matches('[aria-label="You"],[aria-label="Settings"]'))queueMicrotask(watchMenus);
     const a=event.target.closest('a[href]');
     const explicit=!!(a&&(a.hasAttribute('download')||downloadLabel(a)));
     if(!button?.hasAttribute('data-emflo-menu-downloads')&&
@@ -198,8 +200,11 @@
     const p=document.createElement('p');p.textContent='© EMFLO. All rights reserved for this app’s original code and design. Media and third-party assets belong to their respective owners. This app does not host media; availability is provided by CineJoy and external providers.';
     section.append(b,p);host.append(section);
   }
+  // A cloned Svelte subtree retains our markers but not Android click handlers.
+  const boundShortcuts=new WeakSet();
   function menuButton(settings,action,title,drawing,compact){
     const entry=document.createElement('button');
+    boundShortcuts.add(entry);
     entry.type='button';
     entry.setAttribute('data-emflo-menu-'+action,'');
     entry.setAttribute('aria-label',title);
@@ -255,22 +260,28 @@
     if(!host.querySelector('[data-emflo-menu-downloads]'))insertMenuButton(tools,
       menuButton(settings,'downloads','Downloads','M12 3v12m-5-5 5 5 5-5M3 15v4a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-4',compact));
   }
-  function menuEntry(){
-    const labels=el=>(el.textContent||'').replace(/\s+/g,' ').trim();
-    // Mobile now uses a shortcut bar above notifications in the You sheet.
-    // Only target that bar. Other sheets and the main navigation also contain Settings.
-    for(const bar of document.querySelectorAll('[role="dialog"][aria-label="You"] .bar')){
+  const labels=el=>(el.textContent||'').replace(/\s+/g,' ').trim();
+  const youSheet='[role="dialog"][aria-label="You"]';
+  function mobileMenus(){
+    for(const bar of document.querySelectorAll(youSheet+' .bar')){
       const buttons=[...bar.querySelectorAll(':scope > button')];
       const settings=buttons.find(b=>labels(b)==='Settings');
       if(!settings||!buttons.some(b=>labels(b)==='History'))continue;
-      if(!bar.hasAttribute('data-emflo-shortcuts')){
-        bar.setAttribute('data-emflo-shortcuts','');
-        bar.style.display='grid';
-        bar.style.gridTemplateColumns='repeat(3,minmax(0,1fr))';
-        bar.style.borderRadius='24px';
-      }
+      if(!bar.hasAttribute('data-emflo-shortcuts'))bar.setAttribute('data-emflo-shortcuts','');
+      if(bar.style.display!=='grid')bar.style.display='grid';
+      if(bar.style.gridTemplateColumns!=='repeat(3, minmax(0px, 1fr))')
+        bar.style.gridTemplateColumns='repeat(3, minmax(0px, 1fr))';
+      if(bar.style.borderRadius!=='24px')bar.style.borderRadius='24px';
+      const extras=buttons.filter(b=>b.matches('[data-emflo-menu-tools],[data-emflo-menu-downloads]'));
+      if(extras.length===2&&extras.every(b=>boundShortcuts.has(b))&&
+          settings.nextElementSibling===extras[0]&&extras[0].nextElementSibling===extras[1]&&
+          extras[0].hasAttribute('data-emflo-menu-tools')&&extras[1].hasAttribute('data-emflo-menu-downloads'))continue;
+      for(const button of extras)button.remove();
       addShortcuts(bar,settings,true);
     }
+  }
+  function menuEntry(){
+    mobileMenus();
     // Desktop and earlier mobile bundles use a vertical profile menu.
     for(const settings of document.querySelectorAll('a,button,[role="menuitem"]')){
       if(labels(settings)!=='Settings'||settings.closest('[data-emflo],[data-emflo-shortcuts]'))continue;
@@ -285,18 +296,35 @@
     }
   }
   for(const event of ['cinejoy-tools-closed','cinejoy-downloads-closed'])
-    window.addEventListener(event,()=>{if(lastMenuTrigger?.isConnected)lastMenuTrigger.focus({preventScroll:true});});
+    window.addEventListener(event,()=>{
+      mobileMenus();
+      const trigger=lastMenuTrigger;
+      lastMenuTrigger=undefined;
+      if(trigger?.isConnected)trigger.focus({preventScroll:true});
+    });
   function refresh(){refreshQueued=false;hidePip();footer();menuEntry();}
   function queueRefresh(){if(refreshQueued)return;refreshQueued=true;queueMicrotask(refresh);}
   function watchMenus(){
+    // The site can replace body, reuse a hidden sheet or label it after mounting.
+    if(!menuObserver)menuObserver=new MutationObserver(records=>{
+      if(records.some(r=>r.type==='childList'))return queueRefresh();
+      if(records.some(r=>{
+        const node=r.type==='characterData'?r.target.parentElement:r.target;
+        if(r.attributeName==='class'&&!node.matches('.bar'))return false;
+        return node?.closest(youSheet);
+      }))mobileMenus();
+    });
+    menuObserver.observe(document,{childList:true,subtree:true,characterData:true,
+      attributes:true,attributeFilter:['role','aria-label','aria-hidden','hidden','class']});
     refresh();
-    if(!footerObserver)footerObserver=new MutationObserver(queueRefresh);
-    footerObserver.observe(document.body,{childList:true,subtree:true});
   }
   function ready(){send({type:'ready'});watchTheme();watchMenus();}
   if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',ready,{once:true});else ready();
   window.addEventListener('load',publishTheme,{once:true});
-  window.addEventListener('pageshow',event=>{if(event.persisted){lastTheme=undefined;watchTheme();watchMenus();}});
-  window.addEventListener('pagehide',()=>{if(footerObserver)footerObserver.disconnect();if(themeObserver)themeObserver.disconnect();});
+  window.addEventListener('pageshow',()=>{lastTheme=undefined;watchTheme();watchMenus();});
+  window.addEventListener('pagehide',()=>{
+    lastMenuTrigger=undefined;
+    menuObserver?.disconnect();themeObserver?.disconnect();
+  });
   return true;
 })();

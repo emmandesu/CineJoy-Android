@@ -222,3 +222,45 @@ test('restored mobile profile keeps the native actions scoped to You',async()=>{
   assert.equal(f.messages.filter(m=>m.type==='downloads').length,1);
  }finally{f.close();}
 });
+
+test('You shortcuts survive late sheet labels, remounts and native returns',async()=>{
+ const f=fixture('https://cinejoy.pk/');
+ try{
+  const w=f.w,doc=w.document,settle=()=>new Promise(r=>setTimeout(r,0));
+  const markup='<div class="bar"><button>History</button><button>Calendar</button><button>Shorts</button><button>Settings</button></div>';
+  const mount=()=>{
+   const sheet=doc.createElement('div');sheet.setAttribute('role','dialog');
+   sheet.innerHTML=markup;doc.body.append(sheet);return sheet;
+  };
+  const check=sheet=>assert.deepEqual([...sheet.querySelectorAll('button')].map(b=>b.textContent),
+   ['History','Calendar','Shorts','Settings','App tools','Downloads']);
+  let sheet=mount();sheet.setAttribute('aria-label','You');await settle();check(sheet);
+  sheet.remove();sheet=mount();await settle();
+  sheet.setAttribute('aria-label','You');await settle();check(sheet);
+  const bar=sheet.querySelector('.bar');
+  bar.replaceChildren(...[...bar.children].slice(0,4));
+  bar.removeAttribute('style');await settle();check(sheet);
+  assert.equal(bar.style.display,'grid');
+  const copy=bar.cloneNode(true);bar.replaceWith(copy);await settle();check(sheet);
+  for(const action of ['tools','downloads']){
+   copy.querySelector('[data-emflo-menu-'+action+']').click();
+   assert.equal(f.messages.filter(m=>m.type===action).length,1);
+   w.dispatchEvent(new w.Event('cinejoy-'+action+'-closed'));await settle();check(sheet);
+  }
+ }finally{f.close();}
+});
+
+test('You shortcuts survive a replaced body and a WebView page restore',async()=>{
+ const f=fixture('https://cinejoy.pk/');
+ try{
+  const w=f.w,doc=w.document,settle=()=>new Promise(r=>setTimeout(r,0));
+  const open=async()=>{
+   doc.body.innerHTML='<div role="dialog" aria-label="You"><div class="bar"><button>History</button><button>Settings</button></div></div>';
+   await settle();
+   for(const action of ['tools','downloads'])assert.equal(doc.querySelectorAll('[data-emflo-menu-'+action+']').length,1);
+  };
+  await open();doc.body=doc.createElement('body');await open();
+  w.dispatchEvent(new w.Event('pagehide'));w.dispatchEvent(new w.PageTransitionEvent('pageshow'));
+  await open();
+ }finally{f.close();}
+});
