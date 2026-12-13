@@ -3,7 +3,7 @@ const {chromium}=require('playwright'),fs=require('node:fs'),path=require('node:
 const root=path.resolve(__dirname,'../app/src/main/assets/site');
 const adapter=fs.readFileSync(path.resolve(__dirname,'../app/src/main/assets/android-site.js'),'utf8');
 
-async function check(browser,width,height){
+async function check(browser,width,height,signedIn=false){
  const page=await browser.newPage({viewport:{width,height},isMobile:true,hasTouch:true,serviceWorkers:'block'});
  page.setDefaultTimeout(20000);
  await page.addLocatorHandler(page.locator('button.notice-close'),async close=>close.click());
@@ -14,6 +14,10 @@ async function check(browser,width,height){
    else await route.abort();
  });
  await page.addInitScript({content:'window.appToolsMessages=[];window.CineJoyNative={postMessage:value=>window.appToolsMessages.push(JSON.parse(value))};\n'+adapter});
+ if(signedIn)await page.addInitScript(()=>{
+   localStorage.setItem('cinejoy_account_id','fixture-account');
+   localStorage.setItem('cinejoy_token','local-fixture');
+ });
  await page.goto('https://cinejoy.pk/',{waitUntil:'domcontentloaded'});
  const toggle=page.locator('button[aria-label="You"]:visible,button[aria-label="Settings"]:visible').last();
  await toggle.click();
@@ -21,6 +25,7 @@ async function check(browser,width,height){
  await menu.waitFor();
  const compact=await menu.getAttribute('aria-label')==='You';
  if(width<500)assert.ok(compact);
+ if(signedIn)await menu.getByText('Manage account',{exact:true}).waitFor();
  if(compact){
    const bar=menu.locator('.bar');
    assert.deepEqual(await bar.locator('button').allTextContents().then(v=>v.map(s=>s.trim())),
@@ -64,11 +69,11 @@ async function check(browser,width,height){
    }
    if(compact)assert.equal(await menu.locator('.bar > button').count(),6);
  }
- console.log('PASS',width,height,compact?'You sheet':'desktop profile menu');
+ console.log('PASS',width,height,signedIn?'signed-in account sheet':compact?'You sheet':'desktop profile menu');
  await page.close();
 }
 (async()=>{
  const browser=await chromium.launch({headless:true,executablePath:process.env.CHROMIUM_EXECUTABLE,args:['--no-sandbox']});
- try{for(const [w,h] of [[320,568],[393,852],[852,393],[1200,840]])await check(browser,w,h);}
+ try{await check(browser,393,852,true);for(const [w,h] of [[320,568],[393,852],[852,393],[1200,840]])await check(browser,w,h);}
  finally{await browser.close();}
 })().catch(e=>{console.error(e);process.exit(1)});

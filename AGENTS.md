@@ -18,3 +18,7 @@ Run `git tag --list 'v*' --sort=-version:refname` to find a comparison point. Us
 ## 1.1.2 menu fix
 
 In `android-site.js`, start at `watchMenus` for sheet mounting and page restoration, `mobileMenus` for repairing shortcut order and click handlers, and `menuButton` for the native action. The regression tests cover late sheet labels, cloned controls, body replacement and returning from native screens. The browser check reopens the menu five times at each viewport and activates both actions.
+
+## 1.1.3 signed-in account toolbar
+
+Start at `mobileMenus` in the site adapter for structural matching and `SiteBridge.afterTouch` for the delayed WebView check. `DebugLog.menuState` feeds the recent-events view and the exported `environment.json`. The browser check seeds a local account fixture and verifies the Manage account sheet. The DOM test also covers wrapped links and an account sheet with different classes and labels.

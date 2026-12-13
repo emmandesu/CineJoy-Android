@@ -158,6 +158,10 @@ public class MainActivity extends Activity implements SiteTheme.Source {
         ServiceWorkerController.getInstance().setServiceWorkerClient(new ServiceWorkerClient(){
             @Override public WebResourceResponse shouldInterceptRequest(WebResourceRequest r){WebResourceResponse publicResponse=publicResources.intercept(r);return publicResponse!=null?publicResponse:!"GET".equals(r.getMethod())?null:bundle.intercept(r.getUrl().toString(),r.isForMainFrame());}
         });
+        web.setOnTouchListener((v,event)->{
+            if(event.getActionMasked()==MotionEvent.ACTION_UP && siteBridge!=null)siteBridge.afterTouch();
+            return false;
+        });
         web.setWebViewClient(new WebViewClient(){
             @Override public WebResourceResponse shouldInterceptRequest(WebView v,WebResourceRequest r){
                 WebResourceResponse publicResponse=publicResources.intercept(r);if(publicResponse!=null)return publicResponse;

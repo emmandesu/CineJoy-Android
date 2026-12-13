@@ -264,3 +264,26 @@ test('You shortcuts survive a replaced body and a WebView page restore',async()=
   await open();
  }finally{f.close();}
 });
+
+test('signed-in account toolbar is repaired without a You label or bar class',async()=>{
+ const f=fixture('https://cinejoy.pk/');
+ try{
+   const w=f.w,doc=w.document;
+   doc.body.innerHTML='<section><header>Member · Manage account</header><nav>'+
+     ['History','Calendar','Shorts','Settings'].map(name=>'<div><a href="#">'+name+'</a></div>').join('')+
+     '</nav><h2>Notifications</h2><p>New episodes</p></section>';
+   await new Promise(resolve=>setTimeout(resolve,0));
+   for(let cycle=0;cycle<3;cycle++){
+     const entries=doc.querySelectorAll('nav > button');
+     assert.deepEqual([...entries].map(e=>e.textContent),['App tools','Downloads']);
+     for(const entry of entries)entry.click();
+     for(const action of ['tools','downloads'])
+       assert.equal(f.messages.filter(m=>m.type===action).length,cycle+1);
+     if(cycle<2){
+       for(const entry of entries)entry.remove();
+       await new Promise(resolve=>setTimeout(resolve,0));
+     }
+   }
+   assert.ok(f.messages.some(m=>m.type==='menu-state'&&m.state==='restored'));
+ }finally{f.close();}
+});

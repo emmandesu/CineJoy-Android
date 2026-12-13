@@ -26,7 +26,10 @@ final class SiteBridge {
     String status="WebView update required";
     SiteBridge(WebView web,String script,Listener listener){
         this.web=web;this.script=script;this.listener=listener;
-        if(!WebViewFeature.isFeatureSupported(WebViewFeature.WEB_MESSAGE_LISTENER))return;
+        if(!WebViewFeature.isFeatureSupported(WebViewFeature.WEB_MESSAGE_LISTENER)){
+            DebugLog.get(web.getContext()).menuState("adapter unavailable");
+            return;
+        }
         HashSet<String> origins=new HashSet<>(Arrays.asList("https://cinejoy.pk","https://www.cinejoy.pk"));
         WebViewCompat.addWebMessageListener(web,"CineJoyNative",origins,(view,message,origin,mainFrame,reply)->{
             if(!mainFrame||!NavigationPolicy.trusted(origin.toString())||!NavigationPolicy.trusted(view.getUrl()))return;
@@ -35,6 +38,11 @@ final class SiteBridge {
                 JSONObject json=new JSONObject(data);String type=json.optString("type");
                 switch(type){
                     case "ready":status="Connected · "+(early()?"document start":"page fallback");break;
+                    case "menu-state":
+                        String state=json.optString("state");
+                        if("restored".equals(state)||"present".equals(state)||"unmatched".equals(state))
+                            DebugLog.get(web.getContext()).menuState(state);
+                        break;
                     case "theme":
                         SiteTheme palette = SiteTheme.fromWebsite(json);
                         if (palette != null) listener.theme(palette);
@@ -69,7 +77,20 @@ final class SiteBridge {
                     result.accept(DownloadMetadata.enrich(supplied,movie));
                 });
     }
+    // Check after WebView has delivered the tap and the account sheet has animated in.
+    private final Runnable checkMenu=this::checkAfterTouch;
+    void afterTouch(){web.removeCallbacks(checkMenu);web.postDelayed(checkMenu,450);}
+    private void checkAfterTouch(){
+        String url=web.getUrl();
+        if(!available||url==null||!NavigationPolicy.trusted(url))return;
+        web.evaluateJavascript("typeof window.__cinejoyCheckMenu==='function' ? (window.__cinejoyCheckMenu(),true) : false",value->{
+            if(!"true".equals(value)&&url.equals(web.getUrl())){
+                DebugLog.get(web.getContext()).menuState("adapter unavailable");
+                install(url);
+            }
+        });
+    }
     private boolean early(){return WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT);}
-    void disconnect(){status=available?"Waiting for website":"Update Android System WebView";}
+    void disconnect(){web.removeCallbacks(checkMenu);status=available?"Waiting for website":"Update Android System WebView";}
     void install(String url){if(available&&NavigationPolicy.trusted(url))web.evaluateJavascript(script,null);}
 }

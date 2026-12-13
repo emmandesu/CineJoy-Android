@@ -78,7 +78,17 @@ final class DebugLog {
             addRecent(line);storageIssue="";
         }catch(Exception e){storageIssue="Log storage unavailable: "+e.getClass().getSimpleName();}
     }
-    String recent(){synchronized(lock){StringBuilder out=new StringBuilder();if(!storageIssue.isEmpty())out.append(storageIssue).append('\n');for(String s:recent)try{JSONObject j=new JSONObject(s);out.append(j.optString("time")).append("  ").append(j.optString("level")).append(" / ").append(j.optString("source")).append('\n').append(j.optString("message")).append("\n\n");}catch(Exception ignored){}return out.length()==0?"No recorded events. Turn on recording, then reproduce the issue.":out.toString();}}
+    private volatile String menuStatus="No account toolbar observed yet";
+    void menuState(String state){
+        switch(state){
+            case "restored": menuStatus="Restored App tools and Downloads";break;
+            case "present": menuStatus="Both shortcuts present";break;
+            case "unmatched": menuStatus="Account sheet detected, shortcut row missing";break;
+            default: menuStatus="Menu adapter unavailable";break;
+        }
+        record("unmatched".equals(state)||"adapter unavailable".equals(state)?"WARN":"INFO","account-menu",menuStatus);
+    }
+    String recent(){synchronized(lock){StringBuilder out=new StringBuilder("Account menu: ").append(menuStatus).append("\n\n");if(!storageIssue.isEmpty())out.append(storageIssue).append('\n');for(String s:recent)try{JSONObject j=new JSONObject(s);out.append(j.optString("time")).append("  ").append(j.optString("level")).append(" / ").append(j.optString("source")).append('\n').append(j.optString("message")).append("\n\n");}catch(Exception ignored){}if(recent.isEmpty())out.append("No recorded events. Turn on recording, then reproduce the issue.");return out.toString();}}
     void clear(){coalescer.clear();writer.execute(()->{synchronized(lock){for(int i=0;i<3;i++)if(file(i).exists()&&!file(i).delete())storageIssue="A log file could not be deleted";recent.clear();}});}
     void export(android.net.Uri uri,String assetStatus,String updateLog,java.util.function.Consumer<String> result){
         flushDuplicates();
@@ -88,7 +98,7 @@ final class DebugLog {
             synchronized(lock){for(int i=2;i>=0;i--)if(file(i).exists())copies.put(file(i).getName(),java.nio.file.Files.readAllBytes(file(i).toPath()));}
             OutputStream raw=context.getContentResolver().openOutputStream(uri,"wt");if(raw==null)throw new IOException("No output stream");
             try(ZipOutputStream zip=new ZipOutputStream(raw)){
-                JSONObject info=new JSONObject().put("app","CineJoy "+BuildConfig.VERSION_NAME).put("rustCore",RustCore.info()).put("versionName",BuildConfig.VERSION_NAME).put("versionCode",BuildConfig.VERSION_CODE).put("package",context.getPackageName()).put("android",Build.VERSION.RELEASE).put("sdk",Build.VERSION.SDK_INT).put("manufacturer",Build.MANUFACTURER).put("model",Build.MODEL).put("recording",enabled).put("assets",assetStatus).put("storageIssue",storageIssue).put("dnsMode",AppNetwork.get(context).mode()).put("dnsStatus",AppNetwork.get(context).status());
+                JSONObject info=new JSONObject().put("app","CineJoy "+BuildConfig.VERSION_NAME).put("rustCore",RustCore.info()).put("versionName",BuildConfig.VERSION_NAME).put("versionCode",BuildConfig.VERSION_CODE).put("package",context.getPackageName()).put("android",Build.VERSION.RELEASE).put("sdk",Build.VERSION.SDK_INT).put("manufacturer",Build.MANUFACTURER).put("model",Build.MODEL).put("accountMenu",menuStatus).put("recording",enabled).put("assets",assetStatus).put("storageIssue",storageIssue).put("dnsMode",AppNetwork.get(context).mode()).put("dnsStatus",AppNetwork.get(context).status());
                 android.content.pm.PackageInfo w=WebView.getCurrentWebViewPackage();info.put("webview",w==null?"unknown":w.versionName);
                 zip.putNextEntry(new ZipEntry("environment.json"));zip.write(info.toString(2).getBytes(StandardCharsets.UTF_8));zip.closeEntry();
                 zip.putNextEntry(new ZipEntry("asset-update.log"));zip.write(updateLog.getBytes(StandardCharsets.UTF_8));zip.closeEntry();

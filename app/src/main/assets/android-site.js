@@ -3,7 +3,6 @@
   'use strict';
   if (window !== window.top || !/^https:\/\/(?:www\.)?cinejoy\.pk$/.test(location.origin) || !window.CineJoyNative) return false;
   if (window.__cinejoySiteInstalled) return true;
-  window.__cinejoySiteInstalled = true;
   const send = value => window.CineJoyNative.postMessage(JSON.stringify(value));
   let menuObserver, themeObserver, colorSample, lastTheme, refreshQueued=false, lastMenuTrigger;
   function themeColor(value){
@@ -254,31 +253,76 @@
     }else before.insertAdjacentElement('afterend',entry);
     return entry;
   }
+  const shortcutDefinitions=[
+    ['tools','App tools','M4 6h4m4 0h8M4 12h10m4 0h2M4 18h6m4 0h6M8 4h4v4H8zM14 10h4v4h-4zM10 16h4v4h-4z'],
+    ['downloads','Downloads','M12 3v12m-5-5 5 5 5-5M3 15v4a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-4']
+  ];
   function addShortcuts(host,settings,compact){
-    const tools=host.querySelector('[data-emflo-menu-tools]')||insertMenuButton(settings,
-      menuButton(settings,'tools','App tools','M4 6h4m4 0h8M4 12h10m4 0h2M4 18h6m4 0h6M8 4h4v4H8zM14 10h4v4h-4zM10 16h4v4h-4z',compact));
-    if(!host.querySelector('[data-emflo-menu-downloads]'))insertMenuButton(tools,
-      menuButton(settings,'downloads','Downloads','M12 3v12m-5-5 5 5 5-5M3 15v4a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-4',compact));
+    let previous=settings;
+    for(const [action,title,drawing] of shortcutDefinitions){
+      previous=host.querySelector('[data-emflo-menu-'+action+']')||
+        insertMenuButton(previous,menuButton(settings,action,title,drawing,compact));
+    }
   }
   const labels=el=>(el.textContent||'').replace(/\s+/g,' ').trim();
   const youSheet='[role="dialog"][aria-label="You"]';
+  const actionSelector='button,a[href],[role="button"],[role="menuitem"]';
+  const actionName=el=>labels(el)||el.getAttribute('aria-label')||el.title||'';
+  let lastMenuState='';
+  function reportMenu(state){
+    if(state!==lastMenuState){lastMenuState=state;send({type:'menu-state',state});}
+  }
   function mobileMenus(){
-    for(const bar of document.querySelectorAll(youSheet+' .bar')){
-      const buttons=[...bar.querySelectorAll(':scope > button')];
-      const settings=buttons.find(b=>labels(b)==='Settings');
-      if(!settings||!buttons.some(b=>labels(b)==='History'))continue;
+    const bars=new Set(document.querySelectorAll(youSheet+' .bar'));
+    // The account toolbar can be rendered outside the labeled You dialog.
+    let accountControl=false;
+    for(const item of document.querySelectorAll(actionSelector)){
+      const name=actionName(item);
+      if(name.endsWith('Manage account')&&visible(item))accountControl=true;
+      if(name!=='Settings'||item.closest(youSheet+' .bar'))continue;
+      let group=item.parentElement;
+      for(let level=0;group&&level<3;level++,group=group.parentElement){
+        if(group===document.body)break;
+        const names=Array.from(group.querySelectorAll(actionSelector),actionName);
+        if(names.length>8)break;
+        if(['History','Calendar','Shorts'].every(name=>names.includes(name))){
+          bars.add(group);break;
+        }
+      }
+    }
+    let found=false;
+    for(const bar of bars){
+      const buttons=[...bar.querySelectorAll(actionSelector)];
+      const settings=buttons.find(b=>actionName(b)==='Settings');
+      if(!settings||!buttons.some(b=>actionName(b)==='History'))continue;
+      found=true;
       if(!bar.hasAttribute('data-emflo-shortcuts'))bar.setAttribute('data-emflo-shortcuts','');
       if(bar.style.display!=='grid')bar.style.display='grid';
       if(bar.style.gridTemplateColumns!=='repeat(3, minmax(0px, 1fr))')
         bar.style.gridTemplateColumns='repeat(3, minmax(0px, 1fr))';
       if(bar.style.borderRadius!=='24px')bar.style.borderRadius='24px';
+      let cell=settings;
+      while(cell.parentElement!==bar)cell=cell.parentElement;
       const extras=buttons.filter(b=>b.matches('[data-emflo-menu-tools],[data-emflo-menu-downloads]'));
       if(extras.length===2&&extras.every(b=>boundShortcuts.has(b))&&
-          settings.nextElementSibling===extras[0]&&extras[0].nextElementSibling===extras[1]&&
+          cell.nextElementSibling===extras[0]&&extras[0].nextElementSibling===extras[1]&&
           extras[0].hasAttribute('data-emflo-menu-tools')&&extras[1].hasAttribute('data-emflo-menu-downloads'))continue;
       for(const button of extras)button.remove();
-      addShortcuts(bar,settings,true);
+      // Put each shortcut in its own grid cell even if Settings has a wrapper.
+      let anchor=cell;
+      for(const [action,title,drawing] of shortcutDefinitions){
+        const entry=menuButton(settings,action,title,drawing,true);
+        anchor.after(entry);anchor=entry;
+      }
+      reportMenu('restored');
     }
+    if(found && !lastMenuState)reportMenu('present');
+    if(!found){
+      if(accountControl||document.querySelector(youSheet))reportMenu('unmatched');
+      else lastMenuState='';
+    }
+    return found;
+
   }
   function menuEntry(){
     mobileMenus();
@@ -302,7 +346,7 @@
       lastMenuTrigger=undefined;
       if(trigger?.isConnected)trigger.focus({preventScroll:true});
     });
-  function refresh(){refreshQueued=false;hidePip();footer();menuEntry();}
+  function refresh(){refreshQueued=false;menuEntry();hidePip();footer();}
   function queueRefresh(){if(refreshQueued)return;refreshQueued=true;queueMicrotask(refresh);}
   function watchMenus(){
     // The site can replace body, reuse a hidden sheet or label it after mounting.
@@ -318,7 +362,9 @@
       attributes:true,attributeFilter:['role','aria-label','aria-hidden','hidden','class']});
     refresh();
   }
-  function ready(){send({type:'ready'});watchTheme();watchMenus();}
+  window.__cinejoyCheckMenu=mobileMenus;
+  window.__cinejoySiteInstalled=true;
+  function ready(){watchMenus();send({type:'ready'});watchTheme();}
   if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',ready,{once:true});else ready();
   window.addEventListener('load',publishTheme,{once:true});
   window.addEventListener('pageshow',()=>{lastTheme=undefined;watchTheme();watchMenus();});
