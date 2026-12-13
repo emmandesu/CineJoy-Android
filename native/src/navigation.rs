@@ -77,7 +77,7 @@ pub fn path(value: &str) -> Option<String> {
 }
 
 static PAGE: LazyLock<Regex> = LazyLock::new(|| {
-    Regex::new(r"^/(?:|connect/(?:trakt|simkl)|movies/?|series/?|search/?|search/[^/]+/?|movie/[^/]+/?|series/[^/]+/?|settings(?:/player)?/?|lists(?:/discover)?/?|list/[^/]+/?|continue-watching/?|shorts/?|provider/[^/]+/?|person/[^/]+/?|category/[^/]+/[^/]+/?|watch/movie/[^/]+/?|watch/tv/[^/]+/[^/]+/[^/]+/?)$").unwrap()
+    Regex::new(r"^/(?:|connect/(?:trakt|simkl)|movies/?|series/?|search/?|search/[^/]+/?|movie/[^/]+/?|series/[^/]+/?|settings(?:/player)?/?|lists(?:/(?:discover|hidden))?/?|list/[^/]+/?|continue-watching/?|shorts/?|calendar/?|(?:network|studio)/[0-9]+/?|provider/[^/]+/?|person/[^/]+/?|category/[^/]+/[^/]+/?|watch/movie/[^/]+/?|watch/tv/[^/]+/[^/]+/[^/]+/?)$").unwrap()
 });
 static WATCH: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r"^/watch/(?:movie/[^/]+|tv/[^/]+/[^/]+/[^/]+)/?$").unwrap());

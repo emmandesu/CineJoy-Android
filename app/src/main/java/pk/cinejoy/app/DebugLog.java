@@ -28,7 +28,10 @@ final class DebugLog {
     private long window;private int infoCount,importantCount,dropped;
     private DebugLog(Context c){
         context=c;prefs=c.getSharedPreferences("debug",0);enabled=prefs.getBoolean("enabled",false);folder=new File(c.getFilesDir(),"debug-logs");
-        writer.execute(()->{synchronized(lock){try{File f=file(0);if(f.exists()){List<String> lines=java.nio.file.Files.readAllLines(f.toPath(),StandardCharsets.UTF_8);for(String line:lines.subList(Math.max(0,lines.size()-80),lines.size()))addRecent(line);}}catch(Exception e){storageIssue="Previous log could not be read";}}});
+        writer.execute(()->{synchronized(lock){try{File f=file(0);if(f.exists()){List<String> lines=java.nio.file.Files.readAllLines(f.toPath(),StandardCharsets.UTF_8);for(String line:lines.subList(Math.max(0,lines.size()-80),lines.size())){
+            String safe = redactStoredLine(line);
+            if (safe != null) addRecent(safe);
+        }}}catch(Exception e){storageIssue="Previous log could not be read";}}});
         Thread.UncaughtExceptionHandler previous=Thread.getDefaultUncaughtExceptionHandler();
         Thread.setDefaultUncaughtExceptionHandler((thread,error)->{if(enabled){StringWriter s=new StringWriter();error.printStackTrace(new PrintWriter(s));synchronized(lock){write("ERROR","crash",thread.getName()+" · "+s);}}if(previous!=null)previous.uncaughtException(thread,error);else android.os.Process.killProcess(android.os.Process.myPid());});
     }
@@ -55,6 +58,16 @@ final class DebugLog {
     private void flushDuplicates(){for(LogCoalescer.Event e:coalescer.flush(android.os.SystemClock.elapsedRealtime(),true))enqueue(e);}
     private File file(int n){return new File(folder,"cinejoy-"+n+".jsonl");}
     private void addRecent(String line){recent.addLast(line);while(recent.size()>80)recent.removeFirst();}
+    private static String redactStoredLine(String line) {
+        try {
+            JSONObject event = new JSONObject(line);
+            event.put("message", LogSanitizer.clean(event.optString("message")));
+            event.put("source", LogSanitizer.clean(event.optString("source")));
+            return event.toString();
+        } catch (org.json.JSONException invalidLine) {
+            return null;
+        }
+    }
     private void write(String level,String tag,String message){
         try{
             if(!folder.isDirectory()&&!folder.mkdirs())throw new IOException("Cannot create log folder");
@@ -79,7 +92,15 @@ final class DebugLog {
                 android.content.pm.PackageInfo w=WebView.getCurrentWebViewPackage();info.put("webview",w==null?"unknown":w.versionName);
                 zip.putNextEntry(new ZipEntry("environment.json"));zip.write(info.toString(2).getBytes(StandardCharsets.UTF_8));zip.closeEntry();
                 zip.putNextEntry(new ZipEntry("asset-update.log"));zip.write(updateLog.getBytes(StandardCharsets.UTF_8));zip.closeEntry();
-                for(Map.Entry<String,byte[]> item:copies.entrySet()){zip.putNextEntry(new ZipEntry(item.getKey()));zip.write(item.getValue());zip.closeEntry();}
+                for (Map.Entry<String, byte[]> item : copies.entrySet()) {
+                    zip.putNextEntry(new ZipEntry(item.getKey()));
+                    // Older files may contain values that an earlier redactor missed.
+                    for (String line : new String(item.getValue(), StandardCharsets.UTF_8).split("\n")) {
+                        String safe = redactStoredLine(line);
+                        if (safe != null) zip.write((safe + "\n").getBytes(StandardCharsets.UTF_8));
+                    }
+                    zip.closeEntry();
+                }
                 zip.putNextEntry(new ZipEntry("README.txt"));zip.write("Opt-in CineJoy diagnostics. UTC timestamps. URL queries, credentials and common secrets are redacted before storage. No request bodies, cookies or media are collected. Website console text may still contain personal information; review before sharing. Up to three rotating logs, about 1.5 MiB total.\n".getBytes(StandardCharsets.UTF_8));zip.closeEntry();
             }result.accept(null);
         }catch(Exception e){result.accept("Export failed: "+e.getClass().getSimpleName());}});

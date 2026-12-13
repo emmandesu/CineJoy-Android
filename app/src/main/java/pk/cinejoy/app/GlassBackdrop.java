@@ -51,7 +51,7 @@ final class GlassBackdrop {
     }
 
     static void sheet(Window window) {
-        decorate(window, 16, 22, 12);
+        decorate(window, 24, 22, 12);
     }
 
     static void menu(Window window) {
@@ -70,6 +70,10 @@ final class GlassBackdrop {
             tint = blurred -> layer.setColor(theme.surface(blurred ? PAGE_TINT : PAGE_FALLBACK));
         } else {
             GradientDrawable layer = roundedTint(context, corners, 0xEB141417);
+            if (sheet) {
+                float radius = GlassUi.dp(context, corners);
+                layer.setCornerRadii(new float[]{radius, radius, radius, radius, 0, 0, 0, 0});
+            }
             background = layer;
             tint = blurred -> {
                 layer.setColor(theme.surface(blurred ? 0xA6141417 : 0xEB141417));

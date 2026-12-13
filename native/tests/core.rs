@@ -54,6 +54,10 @@ fn bundled_routes_do_not_capture_apis_or_assets() {
     for p in [
         "/",
         "/settings/player",
+        "/calendar",
+        "/lists/hidden",
+        "/studio/123",
+        "/network/123",
         "/watch/tv/1/2/3",
         "/connect/trakt",
         "/movie/123",
@@ -63,6 +67,10 @@ fn bundled_routes_do_not_capture_apis_or_assets() {
     }
     for p in [
         "/api/catalogue",
+        "/studio/1/__data.json",
+        "/network/api",
+        "/lists/hidden/other",
+        "/debug/notifications",
         "/_app/version.json",
         "/movie/123/__data.json",
         "/watch/tv/123",
@@ -179,6 +187,9 @@ fn progress_handles_extreme_sizes_without_overflow() {
 }
 #[test]
 fn asset_paths_and_dependencies_stay_local() {
+    assert!(assets::allowed("/img/welcome.gif"));
+    assert!(assets::allowed("/_app/immutable/assets/model.123.bin"));
+    assert!(!assets::allowed("/assets/download.bin"));
     for p in [
         "/../secret.js",
         "/_app/%2e%2e/x.js",
@@ -256,6 +267,31 @@ fn logs_redact_before_storage_and_remain_bounded() {
             .encode_utf16()
             .count()
             <= 1800
+    );
+}
+#[test]
+fn logs_remove_entire_sensitive_headers_and_quoted_values() {
+    let source = concat!(
+        "Authorization: Basic fixture-basic\n",
+        "Cookie: first=fixture-cookie-a; second=fixture-cookie-b\n",
+        "Proxy-Authorization: Bearer fixture-proxy\n",
+        "password=\"fixture-password with spaces\""
+    );
+    let clean = diagnostics::clean(source);
+    assert_eq!(
+        clean,
+        "Authorization: [redacted]\nCookie: [redacted]\nProxy-Authorization: [redacted]\npassword=[redacted]"
+    );
+    assert_eq!(diagnostics::clean(&clean), clean);
+}
+
+#[test]
+fn dns_section_counts_must_fit_in_received_packet() {
+    let mut header = [0; 12];
+    header[5] = 1; // A root-name question still requires five bytes after the header.
+    assert_eq!(
+        dns::answers(&header, "cinejoy.pk", hickory_proto::rr::RecordType::A),
+        Err("Invalid DNS section counts".into())
     );
 }
 #[test]

@@ -221,17 +221,33 @@ final class GlassUi {
         Dialog dialog = new Dialog(activity, R.style.Theme_CineJoy_GlassDialog);
         dialog.requestWindowFeature(Window.FEATURE_NO_TITLE);
         LinearLayout panel = column(activity);
-        panel.setPadding(dp(activity, 12), dp(activity, 4), dp(activity, 12), dp(activity, 8));
+        panel.setPadding(dp(activity, 14), dp(activity, 10), dp(activity, 14), dp(activity, 20));
+        View grip = new View(activity);
+        GradientDrawable handle = new GradientDrawable();
+        handle.setColor(0x47FFFFFF);
+        handle.setCornerRadius(dp(activity, 2));
+        grip.setBackground(handle);
+        LinearLayout.LayoutParams gripSize = new LinearLayout.LayoutParams(dp(activity, 40), dp(activity, 4));
+        gripSize.gravity = Gravity.CENTER_HORIZONTAL;
+        gripSize.bottomMargin = dp(activity, 6);
+        panel.addView(grip, gripSize);
+        Typeface inter = activity.getResources().getFont(R.font.inter);
 
         LinearLayout header = row(activity);
         LinearLayout words = column(activity);
         words.setPaddingRelative(dp(activity, 6), dp(activity, 8), dp(activity, 6), dp(activity, 8));
-        TextView heading = label(activity, title, 17, WHITE, true);
+        TextView heading = label(activity, title, 18, WHITE, true);
+        heading.setTypeface(Build.VERSION.SDK_INT >= 28 ? Typeface.create(inter, 600, false)
+                : Typeface.create(inter, Typeface.BOLD));
         if (Build.VERSION.SDK_INT >= 28) heading.setAccessibilityHeading(true);
         words.addView(heading);
         if (subtitle != null) {
             gap(words, 3);
-            words.addView(label(activity, subtitle, 12, MUTED, false));
+            TextView detail = label(activity, subtitle, 13, MUTED, false);
+            detail.setTypeface(inter);
+            detail.setMaxLines(2);
+            detail.setEllipsize(android.text.TextUtils.TruncateAt.END);
+            words.addView(detail);
         }
         header.addView(words, new LinearLayout.LayoutParams(0, -2, 1));
         FrameLayout close = new FrameLayout(activity);
@@ -243,25 +259,38 @@ final class GlassUi {
         close.setOnClickListener(view -> dialog.dismiss());
         header.addView(close, new LinearLayout.LayoutParams(dp(activity, 48), dp(activity, 48)));
         panel.addView(header, new LinearLayout.LayoutParams(-1, -2));
+        gap(panel, 10);
+        panel.setOnTouchListener(new View.OnTouchListener() {
+            private float startY;
+            @Override public boolean onTouch(View view, MotionEvent event) {
+                if (event.getActionMasked() == MotionEvent.ACTION_DOWN) {
+                    if (event.getY() > header.getBottom()) return false;
+                    startY = event.getRawY();
+                }
+                if (event.getActionMasked() == MotionEvent.ACTION_UP
+                        && event.getRawY() - startY > dp(activity, 64)) dialog.cancel();
+                return true;
+            }
+        });
 
         // Only the options scroll, so a refresh or long track list cannot remove the title or close icon.
         LimitedScroll scroll = new LimitedScroll(activity);
         scroll.setFillViewport(false);
         LinearLayout content = column(activity);
-        content.setPadding(dp(activity, 3), 0, dp(activity, 3), 0);
+        content.setPadding(dp(activity, 6), 0, dp(activity, 6), 0);
         scroll.addView(content, new ScrollView.LayoutParams(-1, -2));
         panel.addView(scroll, new LinearLayout.LayoutParams(-1, -2));
         dialog.setContentView(panel);
         dialog.setCanceledOnTouchOutside(true);
         // WindowManager needs the final bounds before attaching the first frame.
         Window window = dialog.getWindow();
-        int available = activity.getResources().getDisplayMetrics().widthPixels - dp(activity, 24);
+        int available = activity.getResources().getDisplayMetrics().widthPixels;
         GlassBackdrop.sheet(window);
         WindowManager.LayoutParams params = window.getAttributes();
-        params.width = Math.min(available, dp(activity, 350));
+        params.width = Math.min(available, dp(activity, 640));
         params.height = ViewGroup.LayoutParams.WRAP_CONTENT;
         params.gravity = Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL;
-        params.y = dp(activity, 8);
+        params.y = 0;
         window.setAttributes(params);
         window.addFlags(WindowManager.LayoutParams.FLAG_DIM_BEHIND);
         window.setWindowAnimations(R.style.CineJoySheetMotion);

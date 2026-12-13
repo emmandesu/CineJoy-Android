@@ -31,13 +31,43 @@ final class SiteBundle {
     final AtomicInteger served=new AtomicInteger();
     private static final class Snapshot{final File dir;final String html,id;final Set<String> paths;Snapshot(File dir,String html,String id,Set<String> paths){this.dir=dir;this.html=html;this.id=id;this.paths=Collections.unmodifiableSet(paths);}}
     private SiteBundle(Context c,DebugLog l){context=c;log=l;progress=new UpdateProgress(log);prefs=c.getSharedPreferences("asset-updates",0);storage=new File(c.getFilesDir(),"website-assets");
-        try{JSONObject files=new JSONObject(read("site/snapshot.json")).getJSONObject("assets");Set<String> paths=new TreeSet<>();Iterator<String> it=files.keys();while(it.hasNext())paths.add(it.next());packaged=new Snapshot(null,read("site/index.html"),"apk",paths);}catch(Exception e){throw new IllegalStateException("The bundled website is incomplete",e);}
+        long deployedAt;
+        try {
+            JSONObject manifest = new JSONObject(read("site/snapshot.json"));
+            deployedAt = manifest.optLong("deployed_at_ms");
+            Set<String> paths = new TreeSet<>();
+            Iterator<String> keys = manifest.getJSONObject("assets").keys();
+            while (keys.hasNext()) paths.add(keys.next());
+            packaged = new Snapshot(null, read("site/index.html"), "apk", paths);
+        } catch (Exception e) {
+            throw new IllegalStateException("The bundled website is incomplete", e);
+        }
         adoptAccountFrontend();
         if(prefs.getBoolean("trial",false)){String previous=prefs.getString("previous","apk");prefs.edit().putString("active",previous).putBoolean("trial",false).commit();status="Previous update did not finish opening; restored working assets";log.record("WARN","assets",status);}
+        adoptNewerBundle(deployedAt);
         active=loadOrPackaged(prefs.getString("active","apk"));
         // Never delete the APK fallback or the active/previous/pending generations.
         worker.execute(this::cleanup);
     }
+    // Saved snapshots use their local download time. Leave later downloads and user
+    // choices alone, and only check once per new packaged frontend.
+    private void adoptNewerBundle(long deployedAt) {
+        if (deployedAt <= prefs.getLong("packaged-deployment", 0)) return;
+        SharedPreferences.Editor edit = prefs.edit().putLong("packaged-deployment", deployedAt);
+        if (predates("active", deployedAt)) {
+            edit.putString("active", "apk").remove("previous");
+            status = "Updated the bundled interface";
+        }
+        if (predates("pending", deployedAt)) edit.remove("pending");
+        edit.apply();
+    }
+
+    private boolean predates(String key, long deployedAt) {
+        String id = prefs.getString(key, "");
+        if (!id.matches("bundle-[0-9]{13}")) return false;
+        return Long.parseLong(id.substring(7)) < deployedAt;
+    }
+
     private void adoptAccountFrontend() {
         // Older saved shells can still point at the retired account host even after an APK update.
         // Apply this migration once, before a pending snapshot can supersede the new APK bundle.
@@ -195,5 +225,5 @@ final class SiteBundle {
             served.incrementAndGet();log.record("INFO","asset-local",path);Map<String,String> headers=new HashMap<>();headers.put("Cache-Control","no-store");return new WebResourceResponse(type,type.startsWith("text/")||path.endsWith(".js")?"UTF-8":null,200,"OK",headers,in);
         }catch(IOException e){log.record("ERROR","asset-local","Failed to load "+path+" · "+e.getClass().getSimpleName());return null;}
     }
-    static String mime(String p){if(p.endsWith(".js"))return "application/javascript";if(p.endsWith(".css"))return "text/css";if(p.endsWith(".svg"))return "image/svg+xml";if(p.endsWith(".png"))return "image/png";if(p.endsWith(".webp"))return "image/webp";if(p.endsWith(".ico"))return "image/x-icon";if(p.endsWith(".woff2"))return "font/woff2";if(p.endsWith(".woff"))return "font/woff";if(p.endsWith(".ttf"))return "font/ttf";if(p.endsWith(".otf"))return "font/otf";if(p.endsWith(".json"))return "application/json";if(p.endsWith(".wasm"))return "application/wasm";return "application/octet-stream";}
+    static String mime(String p){if(p.endsWith(".js"))return "application/javascript";if(p.endsWith(".css"))return "text/css";if(p.endsWith(".svg"))return "image/svg+xml";if(p.endsWith(".png"))return "image/png";if(p.endsWith(".gif"))return "image/gif";if(p.endsWith(".webp"))return "image/webp";if(p.endsWith(".ico"))return "image/x-icon";if(p.endsWith(".woff2"))return "font/woff2";if(p.endsWith(".woff"))return "font/woff";if(p.endsWith(".ttf"))return "font/ttf";if(p.endsWith(".otf"))return "font/otf";if(p.endsWith(".json"))return "application/json";if(p.endsWith(".wasm"))return "application/wasm";return "application/octet-stream";}
 }

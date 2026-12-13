@@ -203,3 +203,22 @@ test('a hidden download panel does not replace the active panel title',()=>{
    assert.equal(f.messages.find(x=>x.type==='download').movie.title,'The Shining');
  }finally{f.close();}
 });
+
+test('restored mobile profile keeps the native actions scoped to You',async()=>{
+ const f=fixture('https://cinejoy.pk/');
+ try{
+  const w=f.w,doc=w.document;
+  w.dispatchEvent(new w.Event('pagehide'));
+  w.dispatchEvent(new w.PageTransitionEvent('pageshow',{persisted:true}));
+  const bar='<div class="bar"><button>History</button><button class="svelte-example is-on"><span class="svelte-example">Settings</span></button></div>';
+  doc.body.insertAdjacentHTML('beforeend','<div role="dialog" aria-label="Other">'+bar+'</div><div role="dialog" aria-label="You">'+bar+'</div>');
+  await new Promise(resolve=>setTimeout(resolve,0));
+  assert.equal(doc.querySelectorAll('[data-emflo-menu-tools]').length,1);
+  assert.equal(doc.querySelector('[aria-label="Other"] [data-emflo-menu-downloads]'),null);
+  const downloads=doc.querySelector('[aria-label="You"] [data-emflo-menu-downloads]');
+  assert.equal(downloads.className,'svelte-example');
+  assert.equal(downloads.querySelector('span').className,'svelte-example');
+  downloads.click();
+  assert.equal(f.messages.filter(m=>m.type==='downloads').length,1);
+ }finally{f.close();}
+});

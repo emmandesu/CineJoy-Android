@@ -6,11 +6,11 @@ use std::{collections::BTreeSet, sync::LazyLock};
 use url::Url;
 pub const MAX_FILE: usize = 12 * 1024 * 1024;
 static PATH: LazyLock<Regex> = LazyLock::new(|| {
-    Regex::new(r"^/[A-Za-z0-9_./@+-]+\.(?:js|css|json|woff2?|ttf|otf|svg|png|webp|ico|wasm)$")
+    Regex::new(r"^/[A-Za-z0-9_./@+-]+\.(?:js|css|json|woff2?|ttf|otf|svg|png|gif|webp|ico|wasm|bin)$")
         .unwrap()
 });
 static QUOTED: LazyLock<Regex> = LazyLock::new(|| {
-    Regex::new(r#"["']([^"'\s]+\.(?:js|css|json|woff2?|ttf|otf|svg|png|webp|ico|wasm)(?:\?[^"'\s]*)?)["']"#).unwrap()
+    Regex::new(r#"["']([^"'\s]+\.(?:js|css|json|woff2?|ttf|otf|svg|png|gif|webp|ico|wasm|bin)(?:\?[^"'\s]*)?)["']"#).unwrap()
 });
 static CSS: LazyLock<Regex> = LazyLock::new(|| Regex::new(r#"url\(\s*["']?([^\)"']+)"#).unwrap());
 static WORKER: LazyLock<Regex> =
@@ -22,6 +22,9 @@ pub fn allowed(path: &str) -> bool {
         || matches!(path, "/service-worker.js" | "/sw.js")
     {
         return false;
+    }
+    if path.ends_with(".bin") {
+        return path.starts_with("/_app/immutable/assets/");
     }
     !path[1..].contains('/')
         || [

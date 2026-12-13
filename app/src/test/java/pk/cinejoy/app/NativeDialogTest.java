@@ -42,10 +42,20 @@ public class NativeDialogTest {
         WindowManager.LayoutParams bounds = sheet.getWindow().getAttributes();
 
         assertFalse(sheet.isShowing());
-        assertEquals(GlassUi.dp(activity, 350), bounds.width);
+        assertEquals(activity.getResources().getDisplayMetrics().widthPixels, bounds.width);
+        assertEquals(0, bounds.y);
         assertEquals(ViewGroup.LayoutParams.WRAP_CONTENT, bounds.height);
         assertEquals(Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL, bounds.gravity);
         assertEquals(R.style.CineJoySheetMotion, bounds.windowAnimations);
+    }
+
+    @Test @Config(qualifiers = "w960dp-h540dp-xhdpi")
+    public void sheetsStayCenteredAndBoundedInLandscape() {
+        Activity activity = Robolectric.buildActivity(Activity.class).setup().get();
+        Dialog sheet = GlassUi.sheet(activity, "Download details", null);
+        WindowManager.LayoutParams bounds = sheet.getWindow().getAttributes();
+        assertEquals(GlassUi.dp(activity, 640), bounds.width);
+        assertEquals(Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL, bounds.gravity);
     }
 
     @Test public void glassPageRetainsTheFullPageAnimationAndReadableFallback() {

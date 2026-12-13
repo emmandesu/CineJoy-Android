@@ -13,7 +13,10 @@ public final class AssetRulesChecks {
         for(String path:new String[]{"/_app/immutable/entry/app.123.js","/brand/wordmark.svg","/hls/player.wasm","/pwa-512.png"})expect(AssetRules.allowed(path),"static path "+path);
         String html=Files.readString(Path.of(args[0])),sw=Files.readString(Path.of(args[1]));
         String ready=AssetRules.prepareHtml(html);expect(!ready.contains("serviceWorker.register("),"worker removed");expect(ready.contains("kit.start(app, element)"),"application bootstrap kept");expect(ready.contains("getRegistrations"),"old worker cleanup");
-        Set<String> paths=AssetRules.references(sw,"/service-worker.js",false);expect(paths.size()>150,"real upstream asset manifest");expect(paths.contains("/_app/immutable/entry/app.BG_KW6jq.js"),"real entry module");
+        Set<String> paths=AssetRules.references(sw,"/service-worker.js",false);expect(paths.size()>150,"real upstream asset manifest");
+        Set<String> bootstrap=AssetRules.references(ready,"/index.html",false);
+        expect(bootstrap.stream().anyMatch(path->path.startsWith("/_app/immutable/entry/app.")&&paths.contains(path)),
+                "HTML and service worker reference the same app entry");
         Set<String> css=AssetRules.references("x{src:url('../fonts/a.woff2')} y{background:url(data:image/svg+xml;base64,AA)} z{mask:url(%23a)}","/assets/main.css",true);expect(css.equals(new TreeSet<>(Arrays.asList("/fonts/a.woff2"))),"relative CSS & embedded references");
         Set<String> js=AssetRules.references("import '../chunks/a.js'; import('/_app/node.js');const x='https://evil.test/a.js';","/_app/entry/a.js",false);expect(js.contains("/_app/chunks/a.js")&&js.size()==2,"local module graph");
         rejects(()->AssetRules.prepareHtml("<!DOCTYPE html><html>Service unavailable</html>"),"503 HTML rejected");

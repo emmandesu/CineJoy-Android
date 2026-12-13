@@ -2,8 +2,11 @@ use crate::{downloads::truncate, navigation};
 use regex::{Captures, Regex};
 use std::sync::LazyLock;
 static URL: LazyLock<Regex> = LazyLock::new(|| Regex::new(r#"(?i)https?://[^\s<>"']+"#).unwrap());
+static CREDENTIAL_HEADER: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(r#"(?i)\b(proxy-authorization|authorization|set-cookie|cookie)(["']?[ \t]*[:=][ \t]*)[^\r\n]*"#).unwrap()
+});
 static SECRET: LazyLock<Regex> = LazyLock::new(|| {
-    Regex::new(r#"(?i)(authorization|cookie|set-cookie|password|passwd|code|state|error_description|token|api[_-]?key|secret|session|signature)(["']?\s*[:=]\s*)[^\s,;}]+"#).unwrap()
+    Regex::new(r#"(?im)(password|passwd|code|state|error_description|token|api[_-]?key|secret|session|signature)(["']?[ \t]*[:=][ \t]*)(?:"(?:\\[^\r\n]|[^"\\\r\n])*(?:"|$)|'(?:\\[^\r\n]|[^'\\\r\n])*(?:'|$)|[^\s,;}]+)"#).unwrap()
 });
 static BEARER: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"(?i)Bearer\s+[^\s,;]+").unwrap());
 static EMAIL: LazyLock<Regex> =
@@ -32,8 +35,9 @@ pub fn url(value: &str) -> String {
 pub fn clean(value: &str) -> String {
     let initial = truncate(value, 6000);
     let s = URL.replace_all(&initial, |c: &Captures<'_>| url(&c[0]));
-    let s = SECRET.replace_all(&s, "${1}${2}[redacted]");
+    let s = CREDENTIAL_HEADER.replace_all(&s, "${1}${2}[redacted]");
     let s = BEARER.replace_all(&s, "Bearer [redacted]");
+    let s = SECRET.replace_all(&s, "${1}${2}[redacted]");
     let s = EMAIL.replace_all(&s, "[email]");
     let s = LONG.replace_all(&s, "[long value]");
     truncate(

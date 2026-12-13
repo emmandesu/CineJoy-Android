@@ -198,17 +198,47 @@
     const p=document.createElement('p');p.textContent='© EMFLO. All rights reserved for this app’s original code and design. Media and third-party assets belong to their respective owners. This app does not host media; availability is provided by CineJoy and external providers.';
     section.append(b,p);host.append(section);
   }
-  function menuButton(settings,action,title,drawing){
-    const entry=document.createElement('button');entry.type='button';entry.setAttribute('data-emflo-menu-'+action,'');entry.setAttribute('aria-label',title);
-    entry.style.cssText='display:flex;align-items:center;gap:12px;width:100%;box-sizing:border-box;border:0;background:transparent;color:inherit;text-align:left;font:inherit;cursor:pointer;min-height:44px;padding:12px 16px;border-radius:8px';
-    const appearance=getComputedStyle(settings);
-    for(const key of ['padding','fontSize','fontWeight','lineHeight','borderRadius','gap','color'])if(appearance[key])entry.style[key]=appearance[key];
-    const icon=document.createElementNS('http://www.w3.org/2000/svg','svg');icon.setAttribute('viewBox','0 0 24 24');icon.setAttribute('width','22');icon.setAttribute('height','22');icon.setAttribute('fill','none');icon.setAttribute('stroke','currentColor');icon.setAttribute('stroke-width','1.8');icon.setAttribute('stroke-linecap','round');icon.setAttribute('aria-hidden','true');icon.style.flexShrink='0';const sourceIcon=settings.querySelector('svg');if(sourceIcon){const size=getComputedStyle(sourceIcon);if(size.width)icon.style.width=size.width;if(size.height)icon.style.height=size.height;}
-    const path=document.createElementNS('http://www.w3.org/2000/svg','path');path.setAttribute('d',drawing);icon.append(path);
-    const label=document.createElement('span');label.textContent=title;entry.append(icon,label);
-    entry.addEventListener('click',event=>{event.preventDefault();event.stopImmediatePropagation();lastMenuTrigger=entry;publishTheme();send({type:action,movie:action==='downloads'?movieMetadata():undefined});});
-    entry.addEventListener('pointerenter',()=>entry.style.background='rgba(255,255,255,.08)');entry.addEventListener('pointerleave',()=>entry.style.background='transparent');
-    entry.addEventListener('focus',()=>entry.style.outline='2px solid currentColor');entry.addEventListener('blur',()=>{entry.style.outline='none';entry.style.background='transparent';});
+  function menuButton(settings,action,title,drawing,compact){
+    const entry=document.createElement('button');
+    entry.type='button';
+    entry.setAttribute('data-emflo-menu-'+action,'');
+    entry.setAttribute('aria-label',title);
+    const icon=document.createElementNS('http://www.w3.org/2000/svg','svg');
+    const source=settings.querySelector('svg');
+    const size=source&&getComputedStyle(source);
+    for(const [key,value] of Object.entries({viewBox:'0 0 24 24',width:'20',height:'20',fill:'none',
+      stroke:'currentColor','stroke-width':source?.getAttribute('stroke-width')||'2',
+      'stroke-linecap':'round','stroke-linejoin':'round','aria-hidden':'true'}))icon.setAttribute(key,value);
+    if(size?.width)icon.style.width=size.width;
+    if(size?.height)icon.style.height=size.height;
+    icon.style.flexShrink='0';
+    const path=document.createElementNS('http://www.w3.org/2000/svg','path');
+    path.setAttribute('d',drawing);icon.append(path);
+    const label=document.createElement('span');label.textContent=title;
+    if(compact){
+      // Reuse the live component's scoped CSS, never its selected or disabled state.
+      const scope=el=>[...(el?.classList||[])].filter(name=>name.startsWith('svelte-'));
+      entry.classList.add(...scope(settings));
+      label.classList.add(...scope(settings.querySelector('span')));
+      entry.append(icon,label);
+    }else if(settings.matches('.menu-item')&&settings.querySelector('.menu-item-main')){
+      entry.className='menu-item';
+      label.className='menu-item-main';
+      label.prepend(icon);entry.append(label);
+    }else{
+      entry.style.cssText='display:flex;align-items:center;gap:12px;width:100%;box-sizing:border-box;border:0;background:transparent;color:inherit;text-align:left;font:inherit;cursor:pointer;min-height:44px;padding:12px 16px;border-radius:8px';
+      const appearance=getComputedStyle(settings);
+      for(const key of ['padding','fontSize','fontWeight','lineHeight','borderRadius','gap','color'])if(appearance[key])entry.style[key]=appearance[key];
+      entry.append(icon,label);
+      entry.addEventListener('pointerenter',()=>entry.style.background='rgba(255,255,255,.08)');
+      entry.addEventListener('pointerleave',()=>entry.style.background='transparent');
+      entry.addEventListener('focus',()=>entry.style.outline='2px solid currentColor');
+      entry.addEventListener('blur',()=>{entry.style.outline='none';entry.style.background='transparent';});
+    }
+    entry.addEventListener('click',event=>{
+      event.preventDefault();event.stopImmediatePropagation();lastMenuTrigger=entry;publishTheme();
+      send({type:action,movie:action==='downloads'?movieMetadata():undefined});
+    });
     return entry;
   }
   function insertMenuButton(before,entry){
@@ -219,20 +249,37 @@
     }else before.insertAdjacentElement('afterend',entry);
     return entry;
   }
-  // Integrate with the actual profile/settings popup, not the bottom navigation.
+  function addShortcuts(host,settings,compact){
+    const tools=host.querySelector('[data-emflo-menu-tools]')||insertMenuButton(settings,
+      menuButton(settings,'tools','App tools','M4 6h4m4 0h8M4 12h10m4 0h2M4 18h6m4 0h6M8 4h4v4H8zM14 10h4v4h-4zM10 16h4v4h-4z',compact));
+    if(!host.querySelector('[data-emflo-menu-downloads]'))insertMenuButton(tools,
+      menuButton(settings,'downloads','Downloads','M12 3v12m-5-5 5 5 5-5M3 15v4a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-4',compact));
+  }
   function menuEntry(){
     const labels=el=>(el.textContent||'').replace(/\s+/g,' ').trim();
+    // Mobile now uses a shortcut bar above notifications in the You sheet.
+    // Only target that bar. Other sheets and the main navigation also contain Settings.
+    for(const bar of document.querySelectorAll('[role="dialog"][aria-label="You"] .bar')){
+      const buttons=[...bar.querySelectorAll(':scope > button')];
+      const settings=buttons.find(b=>labels(b)==='Settings');
+      if(!settings||!buttons.some(b=>labels(b)==='History'))continue;
+      if(!bar.hasAttribute('data-emflo-shortcuts')){
+        bar.setAttribute('data-emflo-shortcuts','');
+        bar.style.display='grid';
+        bar.style.gridTemplateColumns='repeat(3,minmax(0,1fr))';
+        bar.style.borderRadius='24px';
+      }
+      addShortcuts(bar,settings,true);
+    }
+    // Desktop and earlier mobile bundles use a vertical profile menu.
     for(const settings of document.querySelectorAll('a,button,[role="menuitem"]')){
-      if(labels(settings)!=='Settings'||settings.closest('[data-emflo]'))continue;
+      if(labels(settings)!=='Settings'||settings.closest('[data-emflo],[data-emflo-shortcuts]'))continue;
       let host=settings.parentElement;
       for(let depth=0;host&&host!==document.body&&depth<4;depth++,host=host.parentElement){
         const actions=[...host.querySelectorAll('a,button,[role="menuitem"]')];
         if(actions.length>12)break;
         if(!actions.some(e=>labels(e)==='Watch History')||!actions.some(e=>labels(e)==='Shorts'))continue;
-        const tools=host.querySelector('[data-emflo-menu-tools]')||insertMenuButton(settings,
-          menuButton(settings,'tools','App tools','M4 6h16M4 12h16M4 18h16M8 3v6M16 9v6M10 15v6'));
-        if(!host.querySelector('[data-emflo-menu-downloads]'))insertMenuButton(tools,
-          menuButton(settings,'downloads','Downloads','M12 3v12m-5-5 5 5 5-5M4 16v4h16v-4'));
+        addShortcuts(host,settings,false);
         break;
       }
     }
@@ -241,10 +288,15 @@
     window.addEventListener(event,()=>{if(lastMenuTrigger?.isConnected)lastMenuTrigger.focus({preventScroll:true});});
   function refresh(){refreshQueued=false;hidePip();footer();menuEntry();}
   function queueRefresh(){if(refreshQueued)return;refreshQueued=true;queueMicrotask(refresh);}
-  function ready(){send({type:'ready'});watchTheme();refresh();footerObserver=new MutationObserver(queueRefresh);footerObserver.observe(document.body,{childList:true,subtree:true});}
+  function watchMenus(){
+    refresh();
+    if(!footerObserver)footerObserver=new MutationObserver(queueRefresh);
+    footerObserver.observe(document.body,{childList:true,subtree:true});
+  }
+  function ready(){send({type:'ready'});watchTheme();watchMenus();}
   if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',ready,{once:true});else ready();
   window.addEventListener('load',publishTheme,{once:true});
-  window.addEventListener('pageshow',event=>{if(event.persisted){lastTheme=undefined;watchTheme();}});
+  window.addEventListener('pageshow',event=>{if(event.persisted){lastTheme=undefined;watchTheme();watchMenus();}});
   window.addEventListener('pagehide',()=>{if(footerObserver)footerObserver.disconnect();if(themeObserver)themeObserver.disconnect();});
   return true;
 })();

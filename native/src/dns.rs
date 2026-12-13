@@ -2,7 +2,7 @@
 use base64::{engine::general_purpose::URL_SAFE_NO_PAD, Engine};
 use hickory_proto::{
     op::{Message, MessageType, OpCode, Query, ResponseCode},
-    rr::{Name, RData, RecordType},
+    rr::{DNSClass, Name, RData, RecordType},
 };
 use reqwest::blocking::Client;
 use std::{
@@ -154,6 +154,15 @@ pub fn answers(data: &[u8], host: &str, kind: RecordType) -> Result<Vec<IpAddr>,
     if data.len() > 65535 {
         return Err("DNS response too large".into());
     }
+    // CVE-2026-123570: hickory-proto 0.24 preallocates from the header counts.
+    // Require the counts to fit in the received packet before handing it to the decoder.
+    let header = data.get(..12).ok_or("Invalid DNS response")?;
+    let count = |offset: usize| usize::from(u16::from_be_bytes([header[offset], header[offset + 1]]));
+    let records = count(6) + count(8) + count(10);
+    // Even a root-name question takes five bytes and a root-name resource record takes eleven.
+    if count(4) != 1 || data.len() < 12 + 5 + 11 * records {
+        return Err("Invalid DNS section counts".into());
+    }
     let m = Message::from_vec(data).map_err(|_| "Invalid DNS response")?;
     let name = Name::from_ascii(format!("{}.", host.trim_end_matches('.')))
         .map_err(|_| "Invalid DNS name")?;
@@ -164,6 +173,7 @@ pub fn answers(data: &[u8], host: &str, kind: RecordType) -> Result<Vec<IpAddr>,
         || m.queries().len() != 1
         || m.queries()[0].name() != &name
         || m.queries()[0].query_type() != kind
+        || m.queries()[0].query_class() != DNSClass::IN
     {
         return Err("Mismatched DNS response".into());
     }
@@ -178,7 +188,7 @@ pub fn answers(data: &[u8], host: &str, kind: RecordType) -> Result<Vec<IpAddr>,
     for _ in 0..16 {
         let mut added = false;
         for r in m.answers() {
-            if names.contains(r.name()) {
+            if r.dns_class() == DNSClass::IN && names.contains(r.name()) {
                 if let Some(RData::CNAME(n)) = r.data() {
                     added |= names.insert(n.0.clone());
                 }
@@ -190,7 +200,7 @@ pub fn answers(data: &[u8], host: &str, kind: RecordType) -> Result<Vec<IpAddr>,
     }
     let mut out = Vec::new();
     for r in m.answers() {
-        if !names.contains(r.name()) {
+        if r.dns_class() != DNSClass::IN || !names.contains(r.name()) {
             continue;
         }
         let ip = match r.data() {

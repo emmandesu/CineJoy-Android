@@ -12,8 +12,10 @@ def get(path):
         if len(data)>15*1024*1024:raise ValueError('Static asset unexpectedly large')
         return data
 original_html=get('/');html=original_html.decode();sw=get('/service-worker.js').decode()
+# The Svelte worker names its cache with the deployment time in milliseconds.
+deployment=re.search(r'="([0-9]{13})",\w+=`cache-\$\{',sw)
 paths=set(re.findall(r'"(/_app/[^"?]+)"',sw))
-paths.update(re.findall(r'"(/[^"?]+\.(?:woff2?|ttf|otf|svg|png|webp|ico|css|json))"',sw))
+paths.update(re.findall(r'"(/[^"?]+\.(?:woff2?|ttf|otf|svg|png|gif|webp|ico|css|json|wasm))"',sw))
 paths.update(['/manifest.json','/favicon.svg','/favicon.ico','/apple-touch-icon.png','/pwa-192.png','/pwa-512.png'])
 paths.update(re.findall(r'["\'](/_app/[^"\']+)["\']',html))
 # Preserve original scripts/layout; native asset interception replaces the site's service worker.
@@ -51,7 +53,7 @@ while paths-done:
                     text=data.decode()
                     if path.endswith(".js"):
                         text=re.sub(r'''(?<![A-Za-z0-9_])["']\.\./assets/ratings/[a-z0-9-]+\.svg["'](?=\s*:)''', '""', text)
-                    references=re.findall(r'''["']((?:\./|\.\./|/)[^"'\s]+\.(?:js|css|json|woff2?|ttf|otf|svg|png|webp|ico|wasm)(?:\?[^"'\s]*)?)["']''',text)
+                    references=re.findall(r'''["']((?:\./|\.\./|/)[^"'\s]+\.(?:js|css|json|woff2?|ttf|otf|svg|png|gif|webp|ico|wasm)(?:\?[^"'\s]*)?)["']''',text)
                     if path.endswith('.css'):
                         references+=re.findall(r'url\(["\']?([^\)"\']+)',text)
                     for asset in references:
@@ -65,7 +67,7 @@ if errors:
     (ROOT/'download-errors.json').write_text(json.dumps(errors,indent=2));raise SystemExit('Asset snapshot incomplete: inspect download-errors.json')
 for p in ROOT.rglob('*'):
     if p.is_file() and '/'+p.relative_to(ROOT).as_posix() not in results and p.name not in {'index.html','upstream-index.html.txt','upstream-service-worker.js.txt','snapshot.json'}:p.unlink()
-(ROOT/'snapshot.json').write_text(json.dumps({'origin':BASE,'captured_at':datetime.datetime.now(datetime.timezone.utc).isoformat(),'assets':results,'files':len(results),'bytes':sum(x['bytes'] for x in results.values())},indent=2))
+(ROOT/'snapshot.json').write_text(json.dumps({'origin':BASE,'deployed_at_ms':int(deployment[1]) if deployment else 0,'captured_at':datetime.datetime.now(datetime.timezone.utc).isoformat(),'assets':results,'files':len(results),'bytes':sum(x['bytes'] for x in results.values())},indent=2))
 icon=ROOT.parents[1]/'res/drawable-nodpi/site_icon.png'
 icon.parent.mkdir(parents=True,exist_ok=True);icon.write_bytes((ROOT/'pwa-512.png').read_bytes())
 print('Snapshot complete:',len(results),'files,',sum(x['bytes'] for x in results.values()),'bytes',flush=True)
