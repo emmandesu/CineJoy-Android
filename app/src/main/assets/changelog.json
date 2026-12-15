@@ -1,6 +1,7 @@
 [
   {
-    "preview": true,
+    "version": "1.2.0",
+    "build": 7,
     "date": "2026-12-15",
     "changes": [
       ["New", "Watch offline", "If CineJoy can’t connect at startup, it opens Downloads so you can play saved videos."],

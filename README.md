@@ -6,7 +6,16 @@ An unofficial Android app for CineJoy, made by EMFLO. Requires Android 8.0 or ne
 
 [Download the latest APK](../../releases/latest)
 
-Version 1.0.0 uses `pk.cinejoy.emflo` and installs separately from earlier CineJoy builds. It starts with its own settings and download library.
+Install the APK for your device over your existing CineJoy 1.x app to keep your downloads and settings. Most recent Android phones use `arm64-v8a`.
+
+## What’s new in 1.2.0
+
+- The [changelog](../../releases/tag/v1.2.0) opens once after installation or an update. Read it offline anytime under **App tools → About → Changelog**.
+- Downloads opens automatically when CineJoy starts offline. Saved videos, artwork, descriptions, and playback progress remain available.
+- Tap a saved movie to slide up its details. Resume playback, read the synopsis, or check genres, year, and runtime when available. Older downloads can fill in missing details when opened online.
+- Search by title, filename, or episode. Sort by date added, title, size, or duration. Episodes with recognizable season and episode numbers appear together under their series.
+- Drag the Internal Player timeline to preview nearby frames on supported devices. When a preview is unavailable, the player still shows the time.
+- The library loads artwork near the visible area and limits the memory used by cached images.
 
 ## Features
 
@@ -19,15 +28,6 @@ Version 1.0.0 uses `pk.cinejoy.emflo` and installs separately from earlier CineJ
 - Bundled website assets with updates and rollback
 - In-app APK updates from GitHub
 - App tools for sharing or reloading pages, checking connection details, and exporting logs
-
-## In testing
-
-- The [changelog](docs/NEXT_RELEASE.md) opens once after installation or an update. Read it offline anytime under **App tools → About → Changelog**.
-- Downloads opens automatically when CineJoy starts offline. Saved videos, artwork, descriptions, and playback progress remain available.
-- Tap a saved movie to slide up its details. Resume playback, read the synopsis, or check genres, year, and runtime when available. Older downloads can fill in missing details when opened online.
-- Search by title, filename, or episode. Sort by date added, title, size, or duration. Episodes with recognizable season and episode numbers appear together under their series.
-- Drag the Internal Player timeline to preview nearby frames on supported devices. When a preview is unavailable, the player still shows the time.
-- The library loads artwork near the visible area and limits the memory used by cached images.
 
 ## Build from source
 

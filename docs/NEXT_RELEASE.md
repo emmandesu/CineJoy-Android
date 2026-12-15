@@ -1,6 +1,6 @@
 ## Changelog
 
-**In testing** · 15 December 2026
+**Version v1.2.0 (7)** · 15 December 2026
 
 - 🟢 **New** Watch offline<br>
   If CineJoy can’t connect at startup, it opens Downloads so you can play saved videos.
@@ -16,4 +16,4 @@
 - 🟡 **Fix** Large images on older downloads no longer push Resume and the synopsis off screen.
 - 🟡 **Fix** Downloads keep episode numbers from the filename or your episode selection.
 
-[Full list of changes · v1.1.3...main](https://github.com/emmandesu/CineJoy-Android/compare/v1.1.3...main)
+[Full list of changes · v1.1.3...v1.2.0](https://github.com/emmandesu/CineJoy-Android/compare/v1.1.3...v1.2.0)
