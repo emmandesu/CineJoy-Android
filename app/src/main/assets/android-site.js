@@ -95,7 +95,7 @@
           if(!title||catalog.size>=16&&!catalog.has(key))return;
           catalog.set(key,{title,summary:clean(data.overview,2500),
             durationMinutes:Number.isInteger(data.runtime)&&data.runtime>0?data.runtime:0,
-            poster:posterPath(data.poster_path)});
+            poster:posterPath(data.poster_path),backdrop:posterPath(data.backdrop_path)});
         }).catch(()=>{});
       }
     }catch(_){}
@@ -136,19 +136,24 @@
     const title=selected||record?.title||(canonicalMatches?detailTitle:'');
     if(!title)return undefined;
 
-    const visibleTitleImage=[...document.querySelectorAll('img[alt][src]')]
-      .find(img=>matchesTitle(img.alt,title)&&visible(img)&&thumbnail(img.currentSrc||img.src));
+    const titleImages=[...document.querySelectorAll('img[alt][src]')]
+      .filter(img=>matchesTitle(img.alt,title)&&visible(img)&&thumbnail(img.currentSrc||img.src));
+    const visibleTitleImage=titleImages[0];
     const matchesPage=titleRoute(path)&&canonicalMatches&&
       (!!record||!selected||matchesTitle(selected,detailTitle)||!!visibleTitleImage);
-    if(!matchesPage)return {path,title,summary:record?.summary||'',durationMinutes:record?.durationMinutes||0,poster:record?.poster||''};
+    const portrait=titleImages.find(img=>img.naturalHeight>img.naturalWidth);
+    const wide=titleImages.find(img=>img.naturalWidth>img.naturalHeight);
+    const backdrop=record?.backdrop||(matchesPage&&thumbnail(wide?.currentSrc||wide?.src));
+    const artwork=backdrop?{backdrop}:{};
+    if(!matchesPage)return {path,title,summary:record?.summary||'',durationMinutes:record?.durationMinutes||0,poster:record?.poster||'',...artwork};
     const overview=[...document.querySelectorAll('[itemprop="description"], p.line-clamp-3, p.leading-relaxed.text-white\\/70')]
       .find(element=>visible(element)&&clean(element.textContent,2500).length>20);
     const runtime=[...document.querySelectorAll('span,dt')].find(e=>e.textContent.trim()==='Runtime'&&visible(e));
     const time=/^(?:(\d+)\s*h\s*)?(?:(\d+)\s*m)?/.exec(runtime?.nextElementSibling?.textContent?.trim()||'');
     return {path,title,summary:record?.summary||clean(overview?.textContent||meta('meta[property="og:description"]')||meta('meta[name="description"]'),2500),
       durationMinutes:record?.durationMinutes||Number(time?.[1]||0)*60+Number(time?.[2]||0),
-      poster:record?.poster||thumbnail(meta('meta[property="og:image"]'))||thumbnail(meta('meta[name="twitter:image"]'))||
-        thumbnail(visibleTitleImage?.currentSrc||visibleTitleImage?.src)};
+      poster:record?.poster||thumbnail(portrait?.currentSrc||portrait?.src)||thumbnail(meta('meta[property="og:image"]'))||
+        thumbnail(meta('meta[name="twitter:image"]'))||thumbnail(visibleTitleImage?.currentSrc||visibleTitleImage?.src),...artwork};
   }
   // Android can receive an attachment directly after asynchronous provider selection,
   // without a window.open call attached to the original Download button click.

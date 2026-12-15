@@ -53,6 +53,18 @@ public final class DownloadMetadataTest {
         assertEquals("", movie.poster);
     }
 
+    @Test public void oldHeroArtworkCanRecoverAPortraitFromTheMatchingCatalogPage() throws Exception {
+        DownloadMetadata movie = DownloadMetadata.read(new JSONObject()
+                .put("path", "/watch/movie/496243-parasite").put("title", "Parasite")
+                .put("poster", "/hero.jpg").put("backdrop", "https://example.com/art.jpg"));
+        assertEquals("/movie/496243", movie.catalogPath());
+        assertEquals("", movie.backdrop);
+        String head = "<meta property=\"og:image\" content=\"https://media.themoviedb.org/t/p/w500/poster.jpg\">"
+                + "<meta property=\"og:image\" content=\"https://media.themoviedb.org/t/p/w780/hero.jpg\">";
+        assertEquals("/poster.jpg", DownloadArtwork.posterFromPage(head));
+        assertEquals("", DownloadArtwork.posterFromPage(head.replace("media.themoviedb.org", "example.com")));
+    }
+
     @Test public void aTrustedMovieSelectionCanBeEnrichedOnlyFromItsOwnPage() throws Exception {
         JSONObject selection = new JSONObject().put("path", "/movie/694-the-shining").put("title", "The Shining");
         DownloadMetadata selected = DownloadMetadata.fromTrustedPage(selection);

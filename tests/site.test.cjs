@@ -138,6 +138,25 @@ test('movie downloads carry the page title, runtime, full summary and portrait c
  }finally{f.close();}
 });
 
+test('saved files prefer the portrait for grid art and keep the wide hero for list art',()=>{
+ const f=fixture('https://cinejoy.pk/movie/694');
+ try{
+   const doc=f.w.document;
+   doc.head.innerHTML='<meta property="og:image" content="https://image.tmdb.org/t/p/original/hero.jpg">';
+   doc.title='The Shining | Cinejoy';
+   for(const [file,width,height] of [['hero',780,439],['poster',500,750]]){
+     const img=doc.createElement('img');
+     img.alt='The Shining';
+     img.src='https://image.tmdb.org/t/p/original/'+file+'.jpg';
+     Object.defineProperties(img,{naturalWidth:{value:width},naturalHeight:{value:height}});
+     doc.body.append(img);
+   }
+   const details=f.w.__cinejoyDownloadMovie();
+   assert.equal(details.poster,'/poster.jpg');
+   assert.equal(details.backdrop,'/hero.jpg');
+ } finally { f.close(); }
+});
+
 test('movie DOM fallback reads the synopsis, runtime and thumbnail from CineJoy',()=>{
  const f=fixture('https://cinejoy.pk/movie/694-the-shining');
  try{

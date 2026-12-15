@@ -7,7 +7,6 @@ import android.content.*;
 import android.content.pm.PackageManager;
 import android.content.res.ColorStateList;
 import android.graphics.Bitmap;
-import android.graphics.BitmapFactory;
 import android.graphics.Color;
 import android.graphics.drawable.ClipDrawable;
 import android.graphics.drawable.Drawable;
@@ -22,6 +21,8 @@ import android.text.TextUtils;
 import android.view.Gravity;
 import android.view.View;
 import android.widget.*;
+import androidx.core.graphics.drawable.RoundedBitmapDrawable;
+import androidx.core.graphics.drawable.RoundedBitmapDrawableFactory;
 import java.io.ByteArrayInputStream;
 import java.io.IOException;
 import java.net.ProtocolException;
@@ -33,9 +34,6 @@ import java.util.function.BiConsumer;
 import java.util.function.Consumer;
 import java.util.function.Supplier;
 import okhttp3.OkHttpClient;
-import okhttp3.Request;
-import okhttp3.Response;
-import okhttp3.ResponseBody;
 
 /** Android owns durable transfers and progress notifications, including after the app closes. */
 final class Downloads {
@@ -53,9 +51,11 @@ final class Downloads {
     private final ManagedDownloads managed;
     private long relinkId;
     private final OkHttpClient artwork;
+    private final DownloadArtwork images;
     private final Map<Long,String> requestedCovers = new HashMap<>();
     private final Handler handler=new Handler(Looper.getMainLooper());
     private final ExecutorService worker=Executors.newSingleThreadExecutor();
+    private final ExecutorService coverWorker = Executors.newFixedThreadPool(2);
     private final ExecutorService libraryWorker=Executors.newSingleThreadExecutor();
     private Dialog dialog;
     private LibraryPage libraryPage;
@@ -86,6 +86,7 @@ final class Downloads {
         managed = ManagedDownloads.get(activity);
         artwork = new OkHttpClient.Builder().dns(network.dns()).proxy(Proxy.NO_PROXY)
                 .followRedirects(false).followSslRedirects(false).callTimeout(10, TimeUnit.SECONDS).build();
+        images = new DownloadArtwork(artwork, library);
     }
 
     void offer(String url, String suggested, String agent, String pageUrl, DownloadMetadata movie) {
@@ -333,34 +334,25 @@ final class Downloads {
     }
 
     private void fetchCover(long id, DownloadMetadata movie) {
-        if (movie.poster.isEmpty() || movie.poster.equals(requestedCovers.put(id, movie.poster))) return;
-        worker.execute(() -> {
+        if (movie.poster.isEmpty() && movie.backdrop.isEmpty() && movie.catalogPath().isEmpty()) return;
+        String key = movie.poster + ":" + movie.backdrop + ":" + movie.catalogPath();
+        if (key.equals(requestedCovers.put(id, key))) return;
+        coverWorker.execute(() -> {
             boolean saved = false;
-            Request request = new Request.Builder().url("https://image.tmdb.org/t/p/w342" + movie.poster).build();
-            try (Response response = artwork.newCall(request).execute()) {
-                ResponseBody body = response.body();
-                int limit = 512 * 1024;
-                if (!response.isSuccessful() || body == null || body.contentLength() > limit
-                        || body.contentType() == null || !"image".equals(body.contentType().type())
-                        || body.source().request(limit + 1L)) return;
-                byte[] data = body.source().readByteArray();
-                BitmapFactory.Options options = new BitmapFactory.Options();
-                options.inJustDecodeBounds = true;
-                BitmapFactory.decodeByteArray(data, 0, data.length, options);
-                if (options.outWidth < 1 || options.outHeight < 1
-                        || options.outWidth > 8192 || options.outHeight > 8192) return;
-                options.inSampleSize = 1;
-                while (Math.max(options.outWidth, options.outHeight) / options.inSampleSize > 420) options.inSampleSize *= 2;
-                options.inJustDecodeBounds = false;
-                Bitmap cover = BitmapFactory.decodeByteArray(data, 0, data.length, options);
-                if (cover != null) saved = library.saveCover(id, movie.poster, cover);
+            try {
+                saved = images.refresh(id, movie);
             } catch (IOException | RuntimeException error) {
-                log.record("WARN", "download-cover", "Poster unavailable · " + error.getClass().getSimpleName());
-            } finally {
-                if (!saved) handler.postDelayed(() -> requestedCovers.remove(id, movie.poster), 30000);
+                log.record("WARN", "download-cover", "Artwork unavailable · " + error.getClass().getSimpleName());
             }
+            boolean retry = !saved;
+            handler.post(() -> {
+                if (closed) return;
+                if (libraryPage != null && libraryPage.visible()) libraryPage.schedule(150);
+                if (retry) handler.postDelayed(() -> requestedCovers.remove(id, key), 300_000);
+            });
         });
     }
+
     private void providerPrompt(String url, String referer, DownloadMetadata movie) {
         showPrompt("Open download provider", movie == null ? null : movie.title,
                 "Choose the download button on the provider’s page.", "external", "Open provider",
@@ -749,7 +741,7 @@ final class Downloads {
             List<DownloadLibrary.Entry> pending = new ArrayList<>();
             boolean transferring = false;
             for (DownloadLibrary.Entry entry : entries) {
-                if (entry.movie != null && entry.cover == null && !entry.failed()) fetchCover(entry.id, entry.movie);
+                if (entry.movie != null && !entry.failed() && DownloadArtwork.needsRefresh(entry)) fetchCover(entry.id, entry.movie);
                 if (entry.complete()) completed.add(entry);
                 else {
                     pending.add(entry);
@@ -1013,8 +1005,16 @@ final class Downloads {
             words.addView(left);
 
             if (grid) {
+                card.setClipChildren(false);
+                art.setElevation(GlassUi.dp(themeContext, 8));
                 card.addView(art, new LinearLayout.LayoutParams(-1, -2));
-                GlassUi.gap(card, 8);
+                View shadow = new View(themeContext);
+                shadow.setBackground(new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM,
+                        new int[]{0x54000000, Color.TRANSPARENT}));
+                LinearLayout.LayoutParams shadowSize = new LinearLayout.LayoutParams(-1, GlassUi.dp(themeContext, 10));
+                shadowSize.setMarginStart(GlassUi.dp(themeContext, 10));
+                shadowSize.setMarginEnd(GlassUi.dp(themeContext, 10));
+                card.addView(shadow, shadowSize);
                 card.addView(words, new LinearLayout.LayoutParams(-1, -2));
                 card.setForeground(new RippleDrawable(ColorStateList.valueOf(0x28FFFFFF), null,
                         roundedShape(themeContext, Color.WHITE, 14)));
@@ -1022,9 +1022,13 @@ final class Downloads {
                 card.setOnClickListener(clicked -> chooseFile(entry));
             } else {
                 int inset = GlassUi.dp(themeContext, 10);
-                card.setPaddingRelative(inset, inset, inset, inset);
-                GlassUi.tappable(card, 18, GlassBackdrop.card(themeContext, 18));
-                int coverWidth = GlassUi.dp(themeContext, 76);
+                Bitmap scene = entry.backdrop != null ? entry.backdrop : entry.cover;
+                int start = scene == null ? inset : 0;
+                card.setPaddingRelative(start, inset, inset, inset);
+                Drawable background = scene == null ? GlassBackdrop.card(themeContext, 18)
+                        : new DownloadCardBackground(themeContext, scene);
+                GlassUi.tappable(card, 18, background);
+                int coverWidth = GlassUi.dp(themeContext, scene == null ? 76 : 86);
                 card.addView(art, new LinearLayout.LayoutParams(coverWidth, GlassUi.dp(themeContext, 106)));
                 LinearLayout.LayoutParams textSize = new LinearLayout.LayoutParams(0, -2, 1);
                 textSize.setMarginStart(GlassUi.dp(themeContext, 12));
@@ -1054,22 +1058,35 @@ final class Downloads {
                     super.onMeasure(width, height);
                 }
             };
-            art.setBackground(GlassUi.surface(themeContext, grid ? 15 : 11, false));
-            art.setClipToOutline(true);
+            Bitmap image = entry.cover;
+            if (entry.backdrop != null && (image == null || image.getWidth() >= image.getHeight())) {
+                image = entry.backdrop;
+            }
+            if (grid || image == null) {
+                art.setBackground(GlassUi.surface(themeContext, grid ? 15 : 11, false));
+                art.setClipToOutline(true);
+            }
             ImageView cover = new ImageView(themeContext);
             cover.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
-            if (entry.cover == null) {
+            if (image == null) {
                 cover.setImageResource(R.drawable.winking_logo);
                 cover.setAlpha(.45f);
                 int mark = GlassUi.dp(themeContext, grid ? 42 : 28);
                 art.addView(cover, new FrameLayout.LayoutParams(mark, mark, Gravity.CENTER));
-            } else {
-                cover.setImageBitmap(entry.cover);
-                cover.setScaleType(ImageView.ScaleType.CENTER_CROP);
+            } else if (grid) {
+                RoundedBitmapDrawable poster = RoundedBitmapDrawableFactory.create(themeContext.getResources(), image);
+                poster.setCornerRadius(GlassUi.dp(themeContext, 15));
+                poster.setFilterBitmap(true);
+                cover.setImageDrawable(poster);
+                cover.setScaleType(ImageView.ScaleType.FIT_CENTER);
                 art.addView(cover, new FrameLayout.LayoutParams(-1, -1));
             }
             if (!entry.quality().isEmpty()) {
                 FrameLayout.LayoutParams badge = new FrameLayout.LayoutParams(-2, -2, Gravity.TOP | Gravity.END);
+                if (!grid && image != null) {
+                    badge.gravity = Gravity.TOP | Gravity.START;
+                    badge.setMarginStart(GlassUi.dp(themeContext, 12));
+                }
                 badge.topMargin = GlassUi.dp(themeContext, 6);
                 badge.setMarginEnd(GlassUi.dp(themeContext, 6));
                 art.addView(qualityBadge(entry), badge);
@@ -1080,6 +1097,7 @@ final class Downloads {
                     GlassUi.dp(themeContext, 4), Gravity.BOTTOM);
             int edge = GlassUi.dp(themeContext, 6);
             progressSize.setMargins(edge, 0, edge, edge);
+            if (!grid && image != null) progressSize.setMarginStart(GlassUi.dp(themeContext, 12));
             art.addView(watched, progressSize);
             return art;
         }
@@ -1425,5 +1443,5 @@ final class Downloads {
         if (bytes < 1073741824L) return String.format(Locale.US, "%.1f MB", bytes / 1048576.0);
         return String.format(Locale.US, "%.2f GB", bytes / 1073741824.0);
     }
-    void close(){closed=true;handler.removeCallbacksAndMessages(null);worker.shutdownNow();libraryWorker.shutdownNow();artwork.dispatcher().cancelAll();artwork.connectionPool().evictAll();if(cancelDialog!=null)cancelDialog.dismiss();if(deleteDialog!=null)deleteDialog.dismiss();if(linkDialog!=null)linkDialog.dismiss();if(filesMenu!=null)filesMenu.dismiss();if(playbackChoice!=null)playbackChoice.dismiss();if(dialog!=null)dialog.dismiss();for(Dialog p:new ArrayList<>(providers))p.dismiss();}
+    void close(){closed=true;handler.removeCallbacksAndMessages(null);worker.shutdownNow();libraryWorker.shutdownNow();coverWorker.shutdownNow();artwork.dispatcher().cancelAll();artwork.connectionPool().evictAll();if(cancelDialog!=null)cancelDialog.dismiss();if(deleteDialog!=null)deleteDialog.dismiss();if(linkDialog!=null)linkDialog.dismiss();if(filesMenu!=null)filesMenu.dismiss();if(playbackChoice!=null)playbackChoice.dismiss();if(dialog!=null)dialog.dismiss();for(Dialog p:new ArrayList<>(providers))p.dismiss();}
 }

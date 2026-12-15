@@ -12,6 +12,7 @@ final class DownloadMetadata {
     final String summary;
     final long durationMs;
     final String poster;
+    final String backdrop;
     private final JSONObject data;
 
     private DownloadMetadata(JSONObject data) {
@@ -20,8 +21,24 @@ final class DownloadMetadata {
         summary = text(data, "summary", 2500);
         long minutes = data.optLong("durationMinutes");
         durationMs = minutes > 0 && minutes <= 1440 ? minutes * 60000 : -1;
-        String path = data.optString("poster");
-        poster = path.matches("/[a-zA-Z0-9_-]{1,180}\\.(?i:jpg|jpeg|png|webp)") ? path : "";
+        poster = artworkPath(data.optString("poster"));
+        backdrop = artworkPath(data.optString("backdrop"));
+    }
+
+    static String artworkPath(String path) {
+        return path.matches("/[a-zA-Z0-9_-]{1,180}\\.(?i:jpg|jpeg|png|webp)") ? path : "";
+    }
+
+    String catalogPath() {
+        java.util.regex.Matcher match = java.util.regex.Pattern.compile(
+                "^/(?:watch/)?(movies?|tv|series)/([0-9]{1,10})(?:-[^/]+)?/?$").matcher(data.optString("path"));
+        if (!match.matches()) return "";
+        return (match.group(1).startsWith("movie") ? "/movie/" : "/tv/") + match.group(2);
+    }
+
+    boolean sameArtwork(DownloadMetadata other) {
+        return other != null && poster.equals(other.poster) && backdrop.equals(other.backdrop)
+                && catalogPath().equals(other.catalogPath());
     }
 
     /** The caller verifies the live, top-level CineJoy origin before accepting this payload. */
@@ -54,7 +71,8 @@ final class DownloadMetadata {
         try {
             JSONObject merged = new JSONObject(selected.json());
             if (selected.summary.isEmpty()) merged.put("summary", snapshot.summary);
-            if (selected.poster.isEmpty()) merged.put("poster", snapshot.poster);
+            if (selected.poster.isEmpty() || selected.poster.equals(snapshot.backdrop)) merged.put("poster", snapshot.poster);
+            if (selected.backdrop.isEmpty()) merged.put("backdrop", snapshot.backdrop);
             if (selected.durationMs < 0 && snapshot.durationMs > 0) {
                 merged.put("durationMinutes", snapshot.durationMs / 60000);
             }

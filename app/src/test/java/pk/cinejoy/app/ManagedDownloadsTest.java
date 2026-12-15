@@ -88,8 +88,9 @@ public final class ManagedDownloadsTest {
         assertEquals("The Shining.mkv", job.name);
         assertArrayEquals(movie, contents(app, job));
         Bitmap poster = Bitmap.createBitmap(2, 2, Bitmap.Config.ARGB_8888);
-        assertFalse(library.saveCover(job.id, "/different.jpg", poster));
-        assertTrue(library.saveCover(job.id, details.poster, poster));
+        DownloadMetadata previous = DownloadMetadata.read(new JSONObject(details.json()).put("poster", "/different.jpg"));
+        assertFalse(library.saveArtwork(job.id, previous, poster, false));
+        assertTrue(library.saveArtwork(job.id, details, poster, false));
         DownloadLibrary.Entry updated = library.entries().get(0);
         assertEquals("The Shining", updated.title);
         assertEquals(details.summary, updated.movie.summary);
