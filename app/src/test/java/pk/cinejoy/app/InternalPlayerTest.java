@@ -5,6 +5,7 @@ import android.app.Dialog;
 import android.content.Context;
 import android.content.Intent;
 import android.content.pm.ActivityInfo;
+import android.graphics.drawable.GradientDrawable;
 import android.net.Uri;
 import android.os.Bundle;
 import android.os.Looper;
@@ -25,6 +26,7 @@ import androidx.media3.ui.SubtitleView;
 import java.lang.reflect.Proxy;
 import java.time.Duration;
 import java.util.ArrayList;
+import org.json.JSONObject;
 import org.junit.Test;
 import org.junit.runner.RunWith;
 import org.robolectric.Robolectric;
@@ -40,7 +42,7 @@ import static org.junit.Assert.*;
 @RunWith(RobolectricTestRunner.class)
 @Config(sdk = 28)
 @OptIn(markerClass = UnstableApi.class)
-public final class DownloadedPlayerTest {
+public final class InternalPlayerTest {
     @Test public void playbackPositionSurvivesRenameAndClearsOnCompletion() {
         Context app = RuntimeEnvironment.getApplication();
         Uri original = Uri.parse("content://test/downloads/old.mkv");
@@ -81,13 +83,13 @@ public final class DownloadedPlayerTest {
 
     @Test public void fullscreenToggleKeepsTheSamePlayerAndBackRestoresOrientation() {
         Context app = RuntimeEnvironment.getApplication();
-        Intent intent = new Intent(app, DownloadedPlayerActivity.class)
+        Intent intent = new Intent(app, InternalPlayerActivity.class)
                 .setData(Uri.parse("content://test/downloads/video.mkv")).putExtra("title", "Local test");
-        try (ActivityController<DownloadedPlayerActivity> controller =
-                     Robolectric.buildActivity(DownloadedPlayerActivity.class, intent).create()) {
-            DownloadedPlayerActivity activity = controller.get();
+        try (ActivityController<InternalPlayerActivity> controller =
+                     Robolectric.buildActivity(InternalPlayerActivity.class, intent).create()) {
+            InternalPlayerActivity activity = controller.get();
             View root = activity.findViewById(android.R.id.content);
-            OfflineVideoView video = videoView(root);
+            InternalVideoView video = videoView(root);
             assertNotNull(video);
             int initialOrientation = activity.getRequestedOrientation();
             View fullscreen = button(root, "Fullscreen");
@@ -103,29 +105,58 @@ public final class DownloadedPlayerTest {
     }
 
     @Test public void cropFillsWhileStretchUsesTheExactViewport() {
-        OfflineVideoView view = new OfflineVideoView(RuntimeEnvironment.getApplication());
+        InternalVideoView view = new InternalVideoView(RuntimeEnvironment.getApplication());
         view.videoSize(1920, 1080, 1f);
 
         assertSize(view, 360, 640, 360, 203);
-        view.fit(OfflineVideoView.Fit.CROP);
+        view.fit(InternalVideoView.Fit.CROP);
         assertSize(view, 360, 640, 1138, 640);
         assertSize(view, 720, 360, 720, 405);
-        view.fit(OfflineVideoView.Fit.STRETCH);
+        view.fit(InternalVideoView.Fit.STRETCH);
         assertSize(view, 360, 640, 360, 640);
-        view.fit(OfflineVideoView.Fit.ORIGINAL);
+        view.fit(InternalVideoView.Fit.ORIGINAL);
         assertSize(view, 2000, 2000, 1920, 1080);
         assertSize(view, 360, 640, 360, 203);
     }
 
+    @Test public void internalPlayerRestoresPreviousFitAndUsesTheSavedSiteTheme() throws Exception {
+        Context app = RuntimeEnvironment.getApplication();
+        app.getSharedPreferences("pk.cinejoy.app.DownloadedPlayerActivity", Context.MODE_PRIVATE)
+                .edit().putString("video-fit", "STRETCH").apply();
+        SiteTheme theme = SiteTheme.fromWebsite(new JSONObject()
+                .put("themed", true).put("glass", false)
+                .put("accent", "#56d6bf").put("background", "#102b28"));
+        theme.save(app);
+        Intent intent = new Intent(app, InternalPlayerActivity.class)
+                .setData(Uri.parse("content://test/downloads/video.mkv")).putExtra("title", "Local test");
+        try (ActivityController<InternalPlayerActivity> controller =
+                     Robolectric.buildActivity(InternalPlayerActivity.class, intent).create()) {
+            View root = controller.get().findViewById(android.R.id.content);
+            assertEquals(InternalVideoView.Fit.STRETCH, videoView(root).fit());
+            for (String label : new String[]{"Playback position", "Screen brightness"}) {
+                SeekBar bar = (SeekBar) button(root, label);
+                assertEquals(0xff56d6bf, bar.getProgressTintList().getDefaultColor());
+                assertEquals(0xff56d6bf, bar.getThumbTintList().getDefaultColor());
+            }
+            View dock = (View) button(root, "Settings").getParent();
+            GradientDrawable surface = (GradientDrawable) dock.getBackground();
+            assertEquals(theme.surface(0xC0141417), surface.getColor().getDefaultColor());
+            assertTrue(button(root, "Settings").performClick());
+            Dialog settings = ShadowDialog.getLatestDialog();
+            assertTrue(theme.sameAs(SiteTheme.of(settings.getContext())));
+            settings.dismiss();
+        }
+    }
+
     @Test public void videoFitPickerAppliesAndRemembersTheSelection() {
         Context app = RuntimeEnvironment.getApplication();
-        Intent intent = new Intent(app, DownloadedPlayerActivity.class)
+        Intent intent = new Intent(app, InternalPlayerActivity.class)
                 .setData(Uri.parse("content://test/downloads/video.mkv")).putExtra("title", "Local test");
-        try (ActivityController<DownloadedPlayerActivity> controller =
-                     Robolectric.buildActivity(DownloadedPlayerActivity.class, intent).create()) {
+        try (ActivityController<InternalPlayerActivity> controller =
+                     Robolectric.buildActivity(InternalPlayerActivity.class, intent).create()) {
             View root = controller.get().findViewById(android.R.id.content);
-            OfflineVideoView video = videoView(root);
-            assertEquals(OfflineVideoView.Fit.FIT, video.fit());
+            InternalVideoView video = videoView(root);
+            assertEquals(InternalVideoView.Fit.FIT, video.fit());
             View fit = button(root, "Video fit");
             for (String label : new String[]{"Subtitles", "Video fit", "Settings", "Fullscreen"}) {
                 ViewGroup tool = (ViewGroup) button(root, label);
@@ -142,26 +173,26 @@ public final class DownloadedPlayerTest {
 
             assertTrue(fit.performClick());
             assertTrue(button(GlassUi.content(ShadowDialog.getLatestDialog()), "Crop to fill").performClick());
-            assertEquals(OfflineVideoView.Fit.CROP, video.fit());
+            assertEquals(InternalVideoView.Fit.CROP, video.fit());
             Shadows.shadowOf(Looper.getMainLooper()).idle();
             assertTrue(button(root, "Fullscreen").performClick());
             assertSame(video, videoView(root));
-            assertEquals(OfflineVideoView.Fit.CROP, video.fit());
+            assertEquals(InternalVideoView.Fit.CROP, video.fit());
         }
-        try (ActivityController<DownloadedPlayerActivity> controller =
-                     Robolectric.buildActivity(DownloadedPlayerActivity.class, intent).create()) {
+        try (ActivityController<InternalPlayerActivity> controller =
+                     Robolectric.buildActivity(InternalPlayerActivity.class, intent).create()) {
             View root = controller.get().findViewById(android.R.id.content);
-            assertEquals(OfflineVideoView.Fit.CROP, (videoView(root)).fit());
+            assertEquals(InternalVideoView.Fit.CROP, (videoView(root)).fit());
         }
     }
 
     @Test public void brightnessChangesThePlayerWindowAndLockDisablesTheControls() {
         Context app = RuntimeEnvironment.getApplication();
-        Intent intent = new Intent(app, DownloadedPlayerActivity.class)
+        Intent intent = new Intent(app, InternalPlayerActivity.class)
                 .setData(Uri.parse("content://test/downloads/video.mkv")).putExtra("title", "Local test");
-        try (ActivityController<DownloadedPlayerActivity> controller =
-                     Robolectric.buildActivity(DownloadedPlayerActivity.class, intent).create().visible()) {
-            DownloadedPlayerActivity activity = controller.get();
+        try (ActivityController<InternalPlayerActivity> controller =
+                     Robolectric.buildActivity(InternalPlayerActivity.class, intent).create().visible()) {
+            InternalPlayerActivity activity = controller.get();
             View root = activity.findViewById(android.R.id.content);
             SeekBar brightness = (SeekBar) button(root, "Screen brightness");
             int systemBrightness = Settings.System.getInt(app.getContentResolver(), Settings.System.SCREEN_BRIGHTNESS, 128);
@@ -201,10 +232,10 @@ public final class DownloadedPlayerTest {
     @Test public void doubleTapSeeksBothWaysAndLeavesPlaybackAloneWhileLocked() {
         try (ActivityController<Activity> controller = Robolectric.buildActivity(Activity.class).setup()) {
             Activity activity = controller.get();
-            OfflinePlayerControls controls = new OfflinePlayerControls(activity, "Local test",
+            InternalPlayerControls controls = new InternalPlayerControls(activity, "Local test",
                     () -> {}, () -> {}, () -> {}, () -> {}, () -> {}, 60, percent -> {}, margin -> {});
             FakeEngine engine = new FakeEngine();
-            Media3OfflinePlayer player = engine.attach(new OfflineVideoView(activity));
+            Media3InternalPlayer player = engine.attach(new InternalVideoView(activity));
             activity.setContentView(controls);
             controls.attach(player);
             layout(controls, 640, 360);
@@ -230,7 +261,7 @@ public final class DownloadedPlayerTest {
 
     @Test public void rapidSeeksReachTheLatestTargetWithoutWaitingForTheFirst() {
         FakeEngine engine = new FakeEngine();
-        Media3OfflinePlayer player = engine.attach(new OfflineVideoView(RuntimeEnvironment.getApplication()));
+        Media3InternalPlayer player = engine.attach(new InternalVideoView(RuntimeEnvironment.getApplication()));
         try {
             player.seekBy(10_000);
             player.seekBy(10_000);
@@ -253,7 +284,7 @@ public final class DownloadedPlayerTest {
 
     @Test public void stalledSeekReopensTheFileOnceAtTheRequestedPosition() {
         FakeEngine engine = new FakeEngine();
-        Media3OfflinePlayer player = engine.attach(new OfflineVideoView(RuntimeEnvironment.getApplication()));
+        Media3InternalPlayer player = engine.attach(new InternalVideoView(RuntimeEnvironment.getApplication()));
         try {
             engine.state = Player.STATE_BUFFERING;
             player.seekTo(60_000);
@@ -280,8 +311,8 @@ public final class DownloadedPlayerTest {
         int prepares;
         SeekParameters seekParameters;
 
-        Media3OfflinePlayer attach(OfflineVideoView view) {
-            Media3OfflinePlayer player = new Media3OfflinePlayer(view, () -> {}, () -> {}, cues -> {});
+        Media3InternalPlayer attach(InternalVideoView view) {
+            Media3InternalPlayer player = new Media3InternalPlayer(view, () -> {}, () -> {}, cues -> {});
             ExoPlayer engine = (ExoPlayer) Proxy.newProxyInstance(ExoPlayer.class.getClassLoader(),
                     new Class<?>[]{ExoPlayer.class}, (proxy, method, args) -> {
                         switch (method.getName()) {
@@ -314,11 +345,11 @@ public final class DownloadedPlayerTest {
 
     @Test public void textCaptionsClearThePlaybackToolbarAndDropWhenItHides() {
         Context app = RuntimeEnvironment.getApplication();
-        Intent intent = new Intent(app, DownloadedPlayerActivity.class)
+        Intent intent = new Intent(app, InternalPlayerActivity.class)
                 .setData(Uri.parse("content://test/downloads/video.mkv")).putExtra("title", "Local test");
-        try (ActivityController<DownloadedPlayerActivity> controller =
-                     Robolectric.buildActivity(DownloadedPlayerActivity.class, intent).create().visible()) {
-            DownloadedPlayerActivity activity = controller.get();
+        try (ActivityController<InternalPlayerActivity> controller =
+                     Robolectric.buildActivity(InternalPlayerActivity.class, intent).create().visible()) {
+            InternalPlayerActivity activity = controller.get();
             View root = activity.findViewById(android.R.id.content);
             SubtitleView caption = ReflectionHelpers.getField(activity, "subtitles");
             layout(root, 640, 360);
@@ -351,19 +382,19 @@ public final class DownloadedPlayerTest {
         view.layout(0, 0, width, height);
     }
 
-    private static void assertSize(OfflineVideoView view, int width, int height, int expectedWidth, int expectedHeight) {
+    private static void assertSize(InternalVideoView view, int width, int height, int expectedWidth, int expectedHeight) {
         view.measure(View.MeasureSpec.makeMeasureSpec(width, View.MeasureSpec.EXACTLY),
                 View.MeasureSpec.makeMeasureSpec(height, View.MeasureSpec.EXACTLY));
         assertEquals(expectedWidth, view.getMeasuredWidth());
         assertEquals(expectedHeight, view.getMeasuredHeight());
     }
 
-    private static OfflineVideoView videoView(View root) {
-        if (root instanceof OfflineVideoView) return (OfflineVideoView) root;
+    private static InternalVideoView videoView(View root) {
+        if (root instanceof InternalVideoView) return (InternalVideoView) root;
         if (root instanceof ViewGroup) {
             ViewGroup group = (ViewGroup) root;
             for (int i = 0; i < group.getChildCount(); i++) {
-                OfflineVideoView match = videoView(group.getChildAt(i));
+                InternalVideoView match = videoView(group.getChildAt(i));
                 if (match != null) return match;
             }
         }

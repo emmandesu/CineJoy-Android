@@ -28,9 +28,9 @@ with zipfile.ZipFile(path) as apk:
     assert b'Lpk/cinejoy/app/DownloadProbe;' in dex
     for cls in ('AppUpdateUi', 'GitHubUpdates'):
         assert ('Lpk/cinejoy/app/'+cls+';').encode() in dex, 'Missing compiled updater class: '+cls
-    for cls in ('DownloadLibrary', 'DownloadMetadata', 'DownloadService', 'ManagedDownloads', 'DownloadRanges', 'DownloadRateLimit', 'DownloadMedia', 'DownloadTransfer', 'DownloadedPlayerActivity'):
+    for cls in ('DownloadLibrary', 'DownloadMetadata', 'DownloadService', 'ManagedDownloads', 'DownloadRanges', 'DownloadRateLimit', 'DownloadMedia', 'DownloadTransfer', 'InternalPlayerActivity'):
         assert ('Lpk/cinejoy/app/'+cls+';').encode() in dex, 'Missing download playback class: '+cls
-    for cls in ('Media3OfflinePlayer', 'OfflineVideoView', 'OfflinePlayerControls'):
+    for cls in ('Media3InternalPlayer', 'InternalVideoView', 'InternalPlayerControls'):
         assert f'Lpk/cinejoy/app/{cls};'.encode() in dex
     assert all(label in dex for label in (b'Crop to fill', b'Stretch to fill', b'Screen brightness', b'Unlock controls'))
     assert b'Landroidx/media3/exoplayer/ExoPlayer;' in dex and b'Landroidx/media3/ui/SubtitleView;' in dex

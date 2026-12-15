@@ -19,11 +19,12 @@ import android.widget.TextView;
 import java.util.function.IntConsumer;
 
 @SuppressLint("ViewConstructor")
-final class OfflinePlayerControls extends FrameLayout {
+final class InternalPlayerControls extends FrameLayout {
     private static final int SEEK_STEPS = 10_000;
     private static final int SKIP_MS = 10_000;
     private static final long CONTROLS_TIMEOUT_MS = 3500;
     private static final long UNLOCK_TIMEOUT_MS = 3000;
+    private final SiteTheme theme;
     private final FrameLayout overlay;
     private final View touchTarget;
     private final FrameLayout playback;
@@ -46,7 +47,7 @@ final class OfflinePlayerControls extends FrameLayout {
     private final Runnable hideSkipFeedback = () -> showSkipFeedback(0);
     private final Runnable revealBufferStatus = this::showBufferStatus;
     private final IntConsumer captionClearance;
-    private Media3OfflinePlayer player;
+    private Media3InternalPlayer player;
     private boolean awaitingBufferStatus;
     private boolean scrubbing;
     private boolean adjustingBrightness;
@@ -56,11 +57,12 @@ final class OfflinePlayerControls extends FrameLayout {
     private boolean fullscreenOn;
     private boolean wasPlaying;
 
-    OfflinePlayerControls(Context context, String title, Runnable back, Runnable toggleFullscreen,
+    InternalPlayerControls(Context context, String title, Runnable back, Runnable toggleFullscreen,
                           Runnable subtitles, Runnable videoFit, Runnable settings,
                           int initialBrightness, IntConsumer changeBrightness,
                           IntConsumer captionClearance) {
         super(context);
+        theme = SiteTheme.of(context);
         this.captionClearance = captionClearance;
         touchTarget = new View(context);
         touchTarget.setFocusable(true);
@@ -102,6 +104,8 @@ final class OfflinePlayerControls extends FrameLayout {
         header.addView(backButton,
                 new LinearLayout.LayoutParams(dp(48), dp(48)));
         TextView name = GlassUi.label(context, title, 16, GlassUi.WHITE, true);
+        name.setTypeface(context.getResources().getFont(R.font.inter));
+        name.setFontVariationSettings("'wght' 600");
         name.setGravity(Gravity.START | Gravity.CENTER_VERTICAL);
         name.setPaddingRelative(dp(8), 0, dp(8), 0);
         name.setMaxLines(1);
@@ -248,11 +252,12 @@ final class OfflinePlayerControls extends FrameLayout {
         SeekBar bar = new SeekBar(context);
         bar.setMax(max);
         bar.setSplitTrack(false);
-        bar.setProgressDrawable(context.getDrawable(R.drawable.offline_seek_track));
-        bar.setProgressTintList(null);
+        bar.setProgressDrawable(context.getDrawable(R.drawable.internal_player_seek_track));
+        ColorStateList accent = ColorStateList.valueOf(theme.primary());
+        bar.setProgressTintList(accent);
         bar.setProgressBackgroundTintList(null);
-        bar.setThumbTintList(null);
-        bar.setThumb(context.getDrawable(R.drawable.offline_seek_thumb));
+        bar.setThumb(context.getDrawable(R.drawable.internal_player_seek_thumb));
+        bar.setThumbTintList(accent);
         bar.setThumbOffset(dp(5));
         bar.setPadding(dp(5), 0, dp(5), 0);
         bar.setContentDescription(label);
@@ -261,16 +266,16 @@ final class OfflinePlayerControls extends FrameLayout {
 
     private GradientDrawable sidePill() {
         GradientDrawable background = new GradientDrawable();
-        background.setColor(0xAA15191A);
-        background.setCornerRadius(dp(24));
-        background.setStroke(dp(1), 0x30FFFFFF);
+        background.setColor(theme.surface(0xC0141417));
+        background.setCornerRadius(dp(32));
+        background.setStroke(dp(1), theme.border(0x24FFFFFF));
         return background;
     }
 
     private void roundButton(View button, boolean primary, int inset) {
         GradientDrawable background = sidePill();
         if (primary) {
-            background.setColor(GlassUi.WHITE);
+            background.setColor(theme.primary());
             background.setStroke(0, 0);
         }
         button.setBackground(new RippleDrawable(
@@ -282,7 +287,7 @@ final class OfflinePlayerControls extends FrameLayout {
         locked = lock;
         if (locked) showSkipFeedback(0);
         lockButton.removeAllViews();
-        lockButton.addView(GlassUi.icon(getContext(), lock ? "lock" : "unlock", lock ? GlassUi.GREEN : GlassUi.WHITE),
+        lockButton.addView(GlassUi.icon(getContext(), lock ? "lock" : "unlock", lock ? theme.highlight(GlassUi.GREEN) : GlassUi.WHITE),
                 new LayoutParams(dp(19), dp(19), Gravity.CENTER));
         lockButton.setContentDescription(lock ? "Unlock controls" : "Lock controls");
         setControlsVisible(!locked);
@@ -404,7 +409,7 @@ final class OfflinePlayerControls extends FrameLayout {
         super.onMeasure(widthSpec, heightSpec);
     }
 
-    void attach(Media3OfflinePlayer current) {
+    void attach(Media3InternalPlayer current) {
         showSkipFeedback(0);
         player = current;
         updateBufferStatus();
@@ -485,7 +490,7 @@ final class OfflinePlayerControls extends FrameLayout {
         if (icon.equals(playbackIcon)) return;
         playbackIcon = icon;
         playback.removeAllViews();
-        playback.addView(GlassUi.icon(getContext(), icon, GlassUi.PAGE),
+        playback.addView(GlassUi.icon(getContext(), icon, theme.primaryInk()),
                 new LayoutParams(dp(30), dp(30), Gravity.CENTER));
         playback.setContentDescription(replay ? "Replay" : pause ? "Pause" : "Play");
     }

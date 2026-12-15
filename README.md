@@ -12,7 +12,7 @@ Version 1.0.0 uses `pk.cinejoy.emflo` and installs separately from earlier CineJ
 
 - Landscape fullscreen for supported videos
 - Background downloads with progress, notifications, and pause and resume where supported. Browse saved videos in a list or poster grid.
-- Play saved MP4 and MKV files in CineJoy or an external player. The built-in player remembers your position and lets you change the audio track, speed, video fit, and brightness. You can also lock the controls.
+- Play saved MP4 and MKV files in the Internal Player or an external app. The Internal Player follows your CineJoy theme, remembers your position and video fit, and lets you change audio tracks, speed, and brightness or lock the controls.
 - Embedded MKV subtitles in SRT, ASS/SSA, WebVTT, and Blu-ray PGS
 - Custom DNS with AdGuard, Cloudflare, Control D, Google, Quad9, or your system DNS
 - Open supported CineJoy links in the app, including sign-in returns from Trakt and Simkl

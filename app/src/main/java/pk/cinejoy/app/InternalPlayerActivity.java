@@ -6,6 +6,7 @@ import android.content.ActivityNotFoundException;
 import android.content.ClipData;
 import android.content.ContentResolver;
 import android.content.Intent;
+import android.content.SharedPreferences;
 import android.content.pm.ActivityInfo;
 import android.content.res.Configuration;
 import android.graphics.Color;
@@ -40,20 +41,22 @@ import java.util.Locale;
 
 /** A player for local content selected through Downloads. */
 @OptIn(markerClass = UnstableApi.class)
-public final class DownloadedPlayerActivity extends Activity {
+public final class InternalPlayerActivity extends Activity implements SiteTheme.Source {
     private static final String TITLE = "title";
     private static final String MIME = "mime";
     private static final String DOWNLOAD_ID = "download-id";
     private static final String START_OVER = "start-over";
     private static final String VIDEO_FIT = "video-fit";
+    private SiteTheme theme;
+    private SharedPreferences preferences;
     private Uri file;
     private String title;
     private String mime;
     private FrameLayout videoRegion;
-    private OfflineVideoView playerView;
+    private InternalVideoView playerView;
     private SubtitleView subtitles;
-    private OfflinePlayerControls controls;
-    private Media3OfflinePlayer player;
+    private InternalPlayerControls controls;
+    private Media3InternalPlayer player;
     private Dialog playbackError;
     private Dialog playerMenu;
     private Dialog trackMenu;
@@ -73,7 +76,7 @@ public final class DownloadedPlayerActivity extends Activity {
         }
     };
     static void open(Activity activity, DownloadLibrary.Entry entry, boolean startOver) {
-        Intent intent = new Intent(activity, DownloadedPlayerActivity.class).setData(entry.uri)
+        Intent intent = new Intent(activity, InternalPlayerActivity.class).setData(entry.uri)
                 .putExtra(TITLE, entry.title).putExtra(MIME, entry.mime).putExtra(DOWNLOAD_ID, entry.id)
                 .putExtra(START_OVER, startOver).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
         activity.startActivity(intent);
@@ -100,6 +103,10 @@ public final class DownloadedPlayerActivity extends Activity {
         }
     }
 
+    @Override public SiteTheme toolsTheme() {
+        return theme;
+    }
+
     @Override protected void onCreate(Bundle state) {
         super.onCreate(state);
         file = getIntent().getData();
@@ -108,6 +115,14 @@ public final class DownloadedPlayerActivity extends Activity {
         if (!localContent(file) || title == null) {
             finish();
             return;
+        }
+        theme = SiteTheme.load(this);
+        preferences = getSharedPreferences("internal-player", MODE_PRIVATE);
+        // Before the rename, Activity.getPreferences used the fully qualified activity name.
+        if (!preferences.contains(VIDEO_FIT)) {
+            String previous = getSharedPreferences("pk.cinejoy.app.DownloadedPlayerActivity", MODE_PRIVATE)
+                    .getString(VIDEO_FIT, null);
+            preferences.edit().putString(VIDEO_FIT, InternalVideoView.Fit.fromPreference(previous).name()).apply();
         }
         progress = new PlaybackProgress(this);
         downloadId = getIntent().getLongExtra(DOWNLOAD_ID, 0);
@@ -128,8 +143,8 @@ public final class DownloadedPlayerActivity extends Activity {
         FrameLayout root = new FrameLayout(this);
         root.setBackgroundColor(Color.BLACK);
         videoRegion = new FrameLayout(this);
-        playerView = new OfflineVideoView(this);
-        playerView.fit(OfflineVideoView.Fit.fromPreference(getPreferences(MODE_PRIVATE).getString(VIDEO_FIT, null)));
+        playerView = new InternalVideoView(this);
+        playerView.fit(InternalVideoView.Fit.fromPreference(preferences.getString(VIDEO_FIT, null)));
         videoRegion.addView(playerView, new FrameLayout.LayoutParams(-1, -1, Gravity.CENTER));
         subtitles = new SubtitleView(this);
         subtitles.setUserDefaultStyle();
@@ -138,7 +153,7 @@ public final class DownloadedPlayerActivity extends Activity {
         videoRegion.addView(subtitles, new FrameLayout.LayoutParams(-1, -1));
         root.addView(videoRegion, new FrameLayout.LayoutParams(-1, -1));
         if (state != null) windowBrightness(state.getFloat("brightness", WindowManager.LayoutParams.BRIGHTNESS_OVERRIDE_NONE));
-        controls = new OfflinePlayerControls(this, title, this::goBack,
+        controls = new InternalPlayerControls(this, title, this::goBack,
                 () -> setFullscreen(!fullscreen), this::showSubtitles, this::showVideoFit, this::settings,
                 brightnessPercent(), percent -> windowBrightness(percent / 100f), clearance -> {
                     int edge = GlassUi.dp(this, 16);
@@ -146,7 +161,7 @@ public final class DownloadedPlayerActivity extends Activity {
                 });
         root.addView(controls, new FrameLayout.LayoutParams(-1, -1));
         if (state != null && state.getBoolean("controls-locked")) controls.setLocked(true);
-        player = new Media3OfflinePlayer(playerView, this::playbackChanged, this::playbackError, subtitles::setCues);
+        player = new Media3InternalPlayer(playerView, this::playbackChanged, this::playbackError, subtitles::setCues);
         if (state != null) player.restoreTrackSelection(state.getBundle("track-selection"));
         ViewCompat.setOnApplyWindowInsetsListener(root, (view, windowInsets) -> {
             int insetTypes = WindowInsetsCompat.Type.displayCutout();
@@ -288,7 +303,7 @@ public final class DownloadedPlayerActivity extends Activity {
 
     private void settings() {
         if (player == null) return;
-        Dialog dialog = sheet("Playback settings");
+        Dialog dialog = sheet("Internal Player");
         setting(dialog, "sliders", "Playback speed", speed == 1f ? "1×" : speed + "×", this::showSpeeds);
         setting(dialog, "activity", "Audio track", audioTrackSummary(), this::showAudioTracks);
         option(dialog, "external", "Play in external player", false, this::external);
@@ -296,9 +311,9 @@ public final class DownloadedPlayerActivity extends Activity {
     }
 
     private String audioTrackSummary() {
-        List<Media3OfflinePlayer.Track> tracks = player.tracks(C.TRACK_TYPE_AUDIO);
+        List<Media3InternalPlayer.Track> tracks = player.tracks(C.TRACK_TYPE_AUDIO);
         for (int i = 0; i < tracks.size(); i++) {
-            Media3OfflinePlayer.Track track = tracks.get(i);
+            Media3InternalPlayer.Track track = tracks.get(i);
             if (track.selected) return trackName(track.format, i + 1);
         }
         return "Default";
@@ -306,10 +321,10 @@ public final class DownloadedPlayerActivity extends Activity {
 
     private void showVideoFit() {
         Dialog dialog = sheet("Video fit");
-        for (OfflineVideoView.Fit fit : OfflineVideoView.Fit.values()) {
+        for (InternalVideoView.Fit fit : InternalVideoView.Fit.values()) {
             option(dialog, "video-fit", fit.label, playerView.fit() == fit, () -> {
                 playerView.fit(fit);
-                getPreferences(MODE_PRIVATE).edit().putString(VIDEO_FIT, fit.name()).apply();
+                preferences.edit().putString(VIDEO_FIT, fit.name()).apply();
             });
         }
         dialog.show();
@@ -345,7 +360,7 @@ public final class DownloadedPlayerActivity extends Activity {
 
     private void fillTracks(Dialog dialog, int type) {
         GlassUi.content(dialog).removeAllViews();
-        List<Media3OfflinePlayer.Track> tracks = player.tracks(type);
+        List<Media3InternalPlayer.Track> tracks = player.tracks(type);
         boolean text = type == C.TRACK_TYPE_TEXT;
         String icon = text ? "subtitles" : "activity";
         if (text) {
@@ -353,7 +368,7 @@ public final class DownloadedPlayerActivity extends Activity {
                     () -> player.selectTrack(type, null));
         }
         for (int i = 0; i < tracks.size(); i++) {
-            Media3OfflinePlayer.Track track = tracks.get(i);
+            Media3InternalPlayer.Track track = tracks.get(i);
             String name = trackName(track.format, i + 1);
             if (track.supported) {
                 option(dialog, icon, name, track.selected, () -> player.selectTrack(type, track));

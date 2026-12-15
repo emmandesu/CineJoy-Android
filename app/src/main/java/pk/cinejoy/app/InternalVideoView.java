@@ -4,7 +4,7 @@ import android.content.Context;
 import android.view.SurfaceView;
 
 /** Sizes the playback surface using CineJoy's video fit settings. */
-final class OfflineVideoView extends SurfaceView {
+final class InternalVideoView extends SurfaceView {
     enum Fit {
         FIT("Fit"),
         CROP("Crop to fill"),
@@ -27,7 +27,7 @@ final class OfflineVideoView extends SurfaceView {
     private int videoWidth;
     private int videoHeight;
 
-    OfflineVideoView(Context context) { super(context); }
+    InternalVideoView(Context context) { super(context); }
 
     Fit fit() { return fit; }
 

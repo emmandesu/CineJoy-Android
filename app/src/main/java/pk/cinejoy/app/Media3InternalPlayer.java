@@ -32,7 +32,7 @@ import java.util.function.Consumer;
 
 /** Media3 owns the decoder and the local file. CineJoy owns the controls and lifecycle. */
 @OptIn(markerClass = UnstableApi.class)
-final class Media3OfflinePlayer implements Player.Listener {
+final class Media3InternalPlayer implements Player.Listener {
     private static final long SEEK_DELAY_MS = 120;
     private static final long SEEK_TIMEOUT_MS = 8_000;
 
@@ -52,7 +52,7 @@ final class Media3OfflinePlayer implements Player.Listener {
         }
     }
 
-    private final OfflineVideoView video;
+    private final InternalVideoView video;
     private final Runnable changed;
     private final Runnable error;
     private final Consumer<List<Cue>> captions;
@@ -67,7 +67,7 @@ final class Media3OfflinePlayer implements Player.Listener {
     private boolean retriedSeek;
     private boolean stalledSeek;
 
-    Media3OfflinePlayer(OfflineVideoView video, Runnable changed, Runnable error, Consumer<List<Cue>> captions) {
+    Media3InternalPlayer(InternalVideoView video, Runnable changed, Runnable error, Consumer<List<Cue>> captions) {
         this.video = video;
         this.changed = changed;
         this.error = error;
@@ -76,7 +76,7 @@ final class Media3OfflinePlayer implements Player.Listener {
 
     void open(Uri uri, long position, boolean autoplay, float speed) {
         if (!ContentResolver.SCHEME_CONTENT.equals(uri.getScheme())) {
-            throw new IllegalArgumentException("Offline playback requires a content URI");
+            throw new IllegalArgumentException("Internal Player requires a content URI");
         }
         file = uri;
         Context context = video.getContext();

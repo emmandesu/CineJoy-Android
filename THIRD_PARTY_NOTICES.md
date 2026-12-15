@@ -20,8 +20,7 @@ The snapshot contains HLS.js 1.6.15 and 1.6.16 (Apache-2.0), Shaka Player 4.16.3
 (Apache-2.0 and its upstream notices), Svelte and SvelteKit (MIT), Lucide and Feather
 icons (ISC and MIT), and Tailwind CSS utilities (MIT). The installed app shows the
 identified website credits and license texts in **App tools → About → Licenses & credits**.
-The website snapshot uses HLS.js in the WebView's browser runtime. Android's built-in
-VideoView and MediaPlayer handle local offline playback in version 3.0.17 and later.
+The website snapshot uses HLS.js in the WebView's browser runtime.
 
 ## Build tools
 
@@ -44,7 +43,7 @@ Source: https://github.com/jsdom/jsdom
 
 ## Android runtime libraries
 
-AndroidX Media3 1.11.1 provides the local playback engine and subtitle rendering.
+AndroidX Media3 1.11.1 powers playback and subtitle rendering in the Internal Player.
 Media3 is licensed under Apache License 2.0. Source and license: https://github.com/androidx/media
 
 AndroidX WebKit 1.14.0 and its transitive AndroidX components use Apache License 2.0.

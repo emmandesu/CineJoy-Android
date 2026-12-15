@@ -1307,7 +1307,7 @@ final class Downloads {
         boolean generic = entry.filename.toLowerCase(Locale.ROOT).matches(".*\\.(bin|dat|download)$");
         boolean canTryPlayback = entry.playable() || generic || hasDetails;
         if (!canTryPlayback) {
-            DownloadedPlayerActivity.openExternal(activity, entry.uri, entry.title, entry.mime);
+            InternalPlayerActivity.openExternal(activity, entry.uri, entry.title, entry.mime);
             return;
         }
         if (playbackChoice != null) playbackChoice.dismiss();
@@ -1325,24 +1325,24 @@ final class Downloads {
             GlassUi.gap(content, 12);
         }
         long position = progress.position(entry.id, entry.uri);
-        String play = entry.playable() ? "Play in CineJoy" : "Try in CineJoy";
-        if (position > 0) play = "Resume from " + DownloadLibrary.duration(position);
+        String play = entry.playable() ? "Play in Internal Player" : "Try Internal Player";
+        if (position > 0) play = "Internal Player · Resume at " + DownloadLibrary.duration(position);
         content.addView(GlassUi.pillAction(themeContext, "play", play, true, () -> {
             choice.dismiss();
-            DownloadedPlayerActivity.open(activity, entry, false);
+            InternalPlayerActivity.open(activity, entry, false);
         }), new LinearLayout.LayoutParams(-1, -2));
         if (position > 0) {
             GlassUi.gap(content, 10);
             content.addView(GlassUi.pillAction(themeContext, "reload", "Start from beginning", false, () -> {
                 choice.dismiss();
-                DownloadedPlayerActivity.open(activity, entry, true);
+                InternalPlayerActivity.open(activity, entry, true);
             }), new LinearLayout.LayoutParams(-1, -2));
         }
         GlassUi.gap(content, 10);
         content.addView(GlassUi.pillAction(themeContext, "external", entry.playable() ? "Play in external player" : "Open file",
                 false, () -> {
             choice.dismiss();
-            DownloadedPlayerActivity.openExternal(activity, entry.uri, entry.title, entry.mime);
+            InternalPlayerActivity.openExternal(activity, entry.uri, entry.title, entry.mime);
         }), new LinearLayout.LayoutParams(-1, -2));
         GlassUi.gap(content, 10);
         content.addView(GlassUi.pillAction(themeContext, "sliders", "Rename download", false, () -> {
