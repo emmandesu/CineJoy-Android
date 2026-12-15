@@ -52,6 +52,7 @@ final class Downloads {
     private long relinkId;
     private final OkHttpClient artwork;
     private final DownloadArtwork images;
+    private final DownloadCatalog catalog;
     private final Map<Long,String> requestedCovers = new HashMap<>();
     private final Handler handler=new Handler(Looper.getMainLooper());
     private final ExecutorService worker=Executors.newSingleThreadExecutor();
@@ -100,6 +101,7 @@ final class Downloads {
         artwork = new OkHttpClient.Builder().dns(network.dns()).proxy(Proxy.NO_PROXY)
                 .followRedirects(false).followSslRedirects(false).callTimeout(10, TimeUnit.SECONDS).build();
         images = new DownloadArtwork(artwork, library);
+        catalog = new DownloadCatalog(activity, artwork);
     }
 
     void offer(String url, String suggested, String agent, String pageUrl, DownloadMetadata movie) {
@@ -1554,31 +1556,45 @@ final class Downloads {
         }
         if (playbackChoice != null) playbackChoice.dismiss();
         long position = progress.position(entry.id, entry.uri);
-        DownloadDetails details = new DownloadDetails(themeContext, entry, fileDetails(entry), position);
+        DownloadDetails details = new DownloadDetails(themeContext, entry, position,
+                () -> playSaved(entry, false), () -> playSaved(entry, true), () -> {
+                    playbackChoice.dismiss();
+                    InternalPlayerActivity.openExternal(activity, entry.uri, entry.title, entry.mime);
+                }, () -> fileOptions(entry));
         Dialog choice = details.dialog;
         playbackChoice = choice;
         choice.setOnDismissListener(d -> { if (playbackChoice == choice) playbackChoice = null; });
-        LinearLayout content = details.content;
-        String play = entry.playable() ? "Play in Internal Player" : "Try Internal Player";
-        if (position > 0) play = "Internal Player · Resume at " + DownloadLibrary.duration(position);
-        content.addView(GlassUi.pillAction(themeContext, "play", play, true, () -> {
-            choice.dismiss();
-            InternalPlayerActivity.open(activity, entry, false);
-        }), new LinearLayout.LayoutParams(-1, -2));
-        if (position > 0) {
-            GlassUi.gap(content, 10);
-            content.addView(GlassUi.pillAction(themeContext, "reload", "Start from beginning", false, () -> {
-                choice.dismiss();
-                InternalPlayerActivity.open(activity, entry, true);
-            }), new LinearLayout.LayoutParams(-1, -2));
+        DownloadMetadata local = catalog.cached(entry.movie);
+        if (local != null && pageMovie != null) local = DownloadMetadata.enrich(local, pageMovie);
+        DownloadMetadata current = local;
+        details.update(current);
+        choice.show();
+        if (!offline && DownloadCatalog.missing(current)) {
+            coverWorker.execute(() -> {
+                try {
+                    DownloadMetadata updated = catalog.refresh(current);
+                    if (updated == current) return;
+                    handler.post(() -> {
+                        if (!closed && playbackChoice == choice && choice.isShowing()) details.update(updated);
+                    });
+                } catch (IOException | RuntimeException unavailable) {
+                    log.record("WARN", "download-details", "Using saved details · " + unavailable.getClass().getSimpleName());
+                }
+            });
         }
-        GlassUi.gap(content, 10);
-        content.addView(GlassUi.pillAction(themeContext, "external", entry.playable() ? "Play in external player" : "Open file",
-                false, () -> {
-            choice.dismiss();
-            InternalPlayerActivity.openExternal(activity, entry.uri, entry.title, entry.mime);
-        }), new LinearLayout.LayoutParams(-1, -2));
-        details.synopsis(entry);
+    }
+
+    private void playSaved(DownloadLibrary.Entry entry, boolean restart) {
+        playbackChoice.dismiss();
+        InternalPlayerActivity.open(activity, entry, restart);
+    }
+
+    private void fileOptions(DownloadLibrary.Entry entry) {
+        playbackChoice.dismiss();
+        Dialog choice = GlassUi.sheet(themeContext, "File options", entry.title);
+        playbackChoice = choice;
+        choice.setOnDismissListener(d -> { if (playbackChoice == choice) playbackChoice = null; });
+        LinearLayout content = GlassUi.content(choice);
         GlassUi.gap(content, 10);
         content.addView(GlassUi.pillAction(themeContext, "sliders", "Rename download", false, () -> {
             choice.dismiss();

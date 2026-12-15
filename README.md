@@ -23,6 +23,7 @@ Version 1.0.0 uses `pk.cinejoy.emflo` and installs separately from earlier CineJ
 ## In testing
 
 - Downloads opens automatically when CineJoy starts offline. Saved videos, artwork, descriptions, and playback progress remain available.
+- Tap a saved movie to slide up its details. Resume playback, read the synopsis, or check genres, year, and runtime when available. Older downloads can fill in missing details when opened online.
 - Search by title, filename, or episode. Sort by date added, title, size, or duration. Episodes with recognizable season and episode numbers appear together under their series.
 - Drag the Internal Player timeline to preview nearby frames on supported devices. When a preview is unavailable, the player still shows the time.
 - The library loads artwork near the visible area and limits the memory used by cached images.

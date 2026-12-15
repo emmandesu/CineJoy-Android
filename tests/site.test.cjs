@@ -116,7 +116,7 @@ test('SPA menu replacement reinserts App tools but unrelated Settings content st
 });
 
 test('movie downloads carry the page title, runtime, full summary and portrait cover through provider handoff', async()=>{
- const payload={id:694,title:'The Shining',runtime:144,overview:'A family stays at the Overlook Hotel during winter.',poster_path:'/shining-cover.jpg'};
+ const payload={id:694,title:'The Shining',runtime:144,release_date:'1980-05-23',genres:[{name:'Horror'},{name:'Thriller'}],overview:'A family stays at the Overlook Hotel during winter.',poster_path:'/shining-cover.jpg'};
  const response={ok:true,clone:()=>({json:async()=>payload})};
  const f=fixture('https://cinejoy.pk/movie/694-the-shining',true,async()=>response);
  try{
@@ -127,7 +127,7 @@ test('movie downloads carry the page title, runtime, full summary and portrait c
    f.w.document.body.append(button);
    f.click(button);
    assert.equal(f.w.open('https://provider.example/start'),null);
-   const metadata={path:'/movie/694-the-shining',title:'The Shining',durationMinutes:144,
+   const metadata={path:'/movie/694-the-shining',title:'The Shining',year:'1980',genres:['Horror','Thriller'],durationMinutes:144,
      summary:payload.overview,poster:'/shining-cover.jpg'};
    assert.deepEqual(f.messages.find(x=>x.type==='download-intent').movie,metadata);
    assert.deepEqual(f.messages.find(x=>x.type==='download').movie,metadata);
@@ -166,7 +166,7 @@ test('movie DOM fallback reads the synopsis, runtime and thumbnail from CineJoy'
    doc.body.insertAdjacentHTML('beforeend','<p class="leading-relaxed line-clamp-3">At the Overlook Hotel.</p><span>Runtime</span><span>2h 24m • Ends 10:59 PM</span><button aria-label="Download">Download</button>');
    f.click(doc.querySelector('[aria-label="Download"]'));
    assert.deepEqual(f.messages.find(x=>x.type==='download-intent').movie,{
-     path:'/movie/694-the-shining',title:'The Shining',summary:'At the Overlook Hotel.',durationMinutes:144,poster:'/shining.jpg'});
+     path:'/movie/694-the-shining',title:'The Shining',year:'1980',summary:'At the Overlook Hotel.',durationMinutes:144,poster:'/shining.jpg'});
  }finally{f.close();}
 });
 

@@ -93,7 +93,9 @@
           const title=clean(data.title||data.name,180);
           const key=catalogKey(match[1],match[2]);
           if(!title||catalog.size>=16&&!catalog.has(key))return;
-          catalog.set(key,{title,summary:clean(data.overview,2500),
+          const genres=Array.isArray(data.genres)?data.genres.map(item=>clean(item?.name,40)).filter(Boolean).slice(0,5):[];
+          const year=/^(\d{4})-/.exec(data.release_date||data.first_air_date||'')?.[1];
+          catalog.set(key,{title,year,genres,summary:clean(data.overview,2500),
             durationMinutes:Number.isInteger(data.runtime)&&data.runtime>0?data.runtime:0,
             poster:posterPath(data.poster_path),backdrop:posterPath(data.backdrop_path)});
         }).catch(()=>{});
@@ -145,6 +147,9 @@
     const wide=titleImages.find(img=>img.naturalWidth>img.naturalHeight);
     const backdrop=record?.backdrop||(matchesPage&&thumbnail(wide?.currentSrc||wide?.src));
     const artwork=backdrop?{backdrop}:{};
+    const year=record?.year||(matchesPage&&/\(((?:18|19|20|21)\d{2})\)/.exec(meta('meta[property="og:title"]')||document.title)?.[1]);
+    if(year)artwork.year=year;
+    if(record?.genres?.length)artwork.genres=record.genres;
     if(matchesPage&&catalogId.startsWith('tv/')){
       const query=new URLSearchParams(location.search);
       const season=query.get('season')||query.get('s'),episode=query.get('episode')||query.get('e');

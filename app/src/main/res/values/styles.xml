@@ -26,4 +26,8 @@
         <item name="android:windowEnterAnimation">@anim/native_sheet_enter</item>
         <item name="android:windowExitAnimation">@anim/native_sheet_exit</item>
     </style>
+    <style name="CineJoyDetailsMotion">
+        <item name="android:windowEnterAnimation">@anim/download_details_enter</item>
+        <item name="android:windowExitAnimation">@anim/download_details_exit</item>
+    </style>
 </resources>

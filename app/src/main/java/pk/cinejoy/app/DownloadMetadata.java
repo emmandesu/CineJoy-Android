@@ -3,6 +3,7 @@ package pk.cinejoy.app;
 import android.webkit.MimeTypeMap;
 import android.webkit.URLUtil;
 import java.util.Locale;
+import org.json.JSONArray;
 import org.json.JSONException;
 import org.json.JSONObject;
 
@@ -10,6 +11,8 @@ import org.json.JSONObject;
 final class DownloadMetadata {
     final String title;
     final String summary;
+    final String year;
+    final String genres;
     final long durationMs;
     final String poster;
     final String backdrop;
@@ -19,6 +22,16 @@ final class DownloadMetadata {
         this.data = data;
         title = text(data, "title", 180);
         summary = text(data, "summary", 2500);
+        String release = data.optString("year");
+        year = release.matches("(?:18|19|20|21)[0-9]{2}") ? release : "";
+        JSONArray categories = data.optJSONArray("genres");
+        java.util.Set<String> labels = new java.util.LinkedHashSet<>();
+        for (int i = 0; categories != null && i < Math.min(5, categories.length()); i++) {
+            if (!(categories.opt(i) instanceof String)) continue;
+            String label = categories.optString(i).replaceAll("[\\p{Cntrl}\\p{Cf}]", "").trim();
+            if (!label.isEmpty() && label.length() <= 40) labels.add(label);
+        }
+        genres = String.join("  •  ", labels);
         long minutes = data.optLong("durationMinutes");
         durationMs = minutes > 0 && minutes <= 1440 ? minutes * 60000 : -1;
         poster = artworkPath(data.optString("poster"));
@@ -72,6 +85,8 @@ final class DownloadMetadata {
                 || !selected.data.optString("path").equals(snapshot.data.optString("path"))) return selected;
         try {
             JSONObject merged = new JSONObject(selected.json());
+            if (selected.year.isEmpty() && !snapshot.year.isEmpty()) merged.put("year", snapshot.year);
+            if (selected.genres.isEmpty() && !snapshot.genres.isEmpty()) merged.put("genres", snapshot.data.getJSONArray("genres"));
             if (selected.summary.isEmpty()) merged.put("summary", snapshot.summary);
             if (selected.poster.isEmpty() || selected.poster.equals(snapshot.backdrop)) merged.put("poster", snapshot.poster);
             if (selected.backdrop.isEmpty()) merged.put("backdrop", snapshot.backdrop);
