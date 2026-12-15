@@ -21,7 +21,8 @@ import org.json.JSONException;
 import org.json.JSONObject;
 
 final class GitHubUpdates {
-    static final String RELEASES = "https://github.com/emmandesu/CineJoy-Android/releases";
+    static final String REPOSITORY = "https://github.com/emmandesu/CineJoy-Android";
+    static final String RELEASES = REPOSITORY + "/releases";
     private static final String API = "https://api.github.com/repos/emmandesu/CineJoy-Android";
     private static final long APK_LIMIT = 128L * 1024 * 1024;
     private static final Pattern VERSION = Pattern.compile("v?(\\d{1,5})\\.(\\d{1,5})\\.(\\d{1,5})");

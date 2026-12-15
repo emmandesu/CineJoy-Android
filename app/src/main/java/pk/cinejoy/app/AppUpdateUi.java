@@ -256,7 +256,9 @@ final class AppUpdateUi {
 
     private String releaseNotes() {
         if (release.notes.isEmpty()) return "GitHub has no changelog for this version.";
-        return "What’s new\n\n" + release.notes.replaceAll("(?m)^#{1,6} +", "")
+        return "What’s new\n\n" + release.notes.replaceFirst("^## Changelog\\s+", "")
+                .replace("<br>", "").replaceAll("(?m)^#{1,6} +", "")
+                .replaceAll("\\[([^\\]]+)]\\(https://github\\.com/[^)]+\\)", "$1")
                 .replaceAll("(?m)^[-*] +", "• ").replace("**", "").replace("`", "");
     }
 

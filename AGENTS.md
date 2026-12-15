@@ -14,6 +14,12 @@ Use this map to find the code for the feature being changed. Paths in the Androi
 | Startup and artwork | `StartupGate.java`, `StartupSplash.java`, `HolidayBackdrop.java`, `HolidayLights.java` | Launcher and splash drawables live in `app/src/main/res/drawable/`. |
 | Release version and updates | `ReleaseAnnouncement.java`, `GitHubUpdates.java` | `app/build.gradle` defines the Android version. `tools/verify_apk.py` checks the package. `tools/package_abi_release.py` creates and checks the per-architecture APKs. |
 
+## Changelog and GitHub release notes
+
+Edit `app/src/main/assets/changelog.json` newest first. The first entry may use `"preview": true` while test APKs retain the latest public version. Keep unpublished builds out of the historical entries. Run `python3 tools/changelog.py` to update [the GitHub release body](docs/NEXT_RELEASE.md) and `python3 tools/changelog.py --check` to verify it. `ReleaseUiTest` covers startup, manual reopening and links.
+
+When preparing an approved release, replace the preview flag with `version` and `build` matching `app/build.gradle`, set the release date, then regenerate the Markdown. Use that file as the GitHub release body. The generator never creates a tag or publishes a release.
+
 ## Find changes since a release
 
 Run `git tag --list 'v*' --sort=-version:refname` to find a comparison point. Use `git diff --name-status <tag>..HEAD` to list committed changes and `git status --short` for work in progress. To trace one feature, use `git log --oneline -- <path>` with a path from the table.

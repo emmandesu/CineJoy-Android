@@ -1,3 +1,13 @@
+# Changelog on Android 16
+
+1. Install on a clean test profile. After the loading screen, confirm that Changelog opens once and remains readable after 20 seconds. Verify the date, build, and New, Improve, and Fix labels.
+2. Close with the X. Navigate, return from the background and force-stop and reopen. Confirm the changelog stays closed. Open it manually from App tools → About → Changelog and dismiss with Back.
+3. Install an update over the previous build, keeping app data. Repeat with a same-version test APK. Check that each installation shows the notes once, even if the old announcement was hidden.
+4. Start offline after installation. Dismiss the changelog to reach Downloads. Launch into playback or a sign-in callback and confirm neither is interrupted.
+5. Scroll to older entries with enlarged fonts and in landscape. Check the close control stays visible and comparison links open the expected GitHub versions. Compare the newest entry with `docs/NEXT_RELEASE.md`.
+
+---
+
 # 2.6.5 acceptance checks on Android 16
 
 1. Install over 2.6.4 without uninstalling. Confirm accounts, stored website assets, DNS selection and download list remain.
@@ -63,7 +73,7 @@ Pending: real Xiaomi Android 16/WebView 151 device and live provider validation.
 - Press Home then return using launcher while video plays: no link navigation/restart.
 - Export debug logs after these steps; no codes, states or tokens should appear.
 
-# CineJoy 2.6 first-release acceptance checks
+# CineJoy 2.6 first-release acceptance checks (historical)
 
 1. Install the signed release over 2.5.2 without uninstalling. Verify account state, floating
    menu position, asset settings and downloads remain. The package remains pk.cinejoy.hybrid.debug.

@@ -22,6 +22,7 @@ Version 1.0.0 uses `pk.cinejoy.emflo` and installs separately from earlier CineJ
 
 ## In testing
 
+- The [changelog](docs/NEXT_RELEASE.md) opens once after installation or an update. Read it offline anytime under **App tools → About → Changelog**.
 - Downloads opens automatically when CineJoy starts offline. Saved videos, artwork, descriptions, and playback progress remain available.
 - Tap a saved movie to slide up its details. Resume playback, read the synopsis, or check genres, year, and runtime when available. Older downloads can fill in missing details when opened online.
 - Search by title, filename, or episode. Sort by date added, title, size, or duration. Episodes with recognizable season and episode numbers appear together under their series.

@@ -304,7 +304,7 @@ final class AppToolsPage extends LinearLayout {
         TextView credit = detail("CineJoy " + BuildConfig.VERSION_NAME + "\n" + GlassUi.ATTRIBUTION);
         credit.setPaddingRelative(0, 0, 0, dp(10));
         actions.addView(credit, new LayoutParams(-1, -2));
-        addAction(actions, "sparkle", "What’s new", null, Action.RELEASE_NOTES);
+        addAction(actions, "sparkle", "Changelog", null, Action.RELEASE_NOTES);
         addAction(actions, "shield", "Credits & disclaimer", "Licenses and third-party notices", Action.CREDITS);
         addAction(actions, "power", "Close app", null, Action.CLOSE);
     }

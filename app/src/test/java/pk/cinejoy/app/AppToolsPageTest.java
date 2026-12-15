@@ -105,7 +105,7 @@ public class AppToolsPageTest {
         String[][] labels = {
                 {"Home", "Reload page", "Share page", "App updates"},
                 {"DNS & connection", "Opening links", "Connection details", "Debug logs", "Website assets"},
-                {"What’s new", "Credits & disclaimer", "Close app"}
+                {"Changelog", "Credits & disclaimer", "Close app"}
         };
         AppToolsPage.Action[][] expected = {
                 {AppToolsPage.Action.HOME, AppToolsPage.Action.RELOAD, AppToolsPage.Action.SHARE,

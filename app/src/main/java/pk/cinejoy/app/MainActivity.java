@@ -59,7 +59,7 @@ public class MainActivity extends Activity implements SiteTheme.Source {
     private AppNetwork appNetwork;
     private PublicResources publicResources;
     private boolean networkReady;
-    private boolean offlineFallback;
+    private boolean offlineFallback, offlineLaunchNotes;
     private final Runnable checkDisconnected = () -> {
         if (this.destroyed || online()) return;
         if (loading.getVisibility() == View.VISIBLE) {
@@ -83,7 +83,7 @@ public class MainActivity extends Activity implements SiteTheme.Source {
         browserLinks=new BrowserLinks(this,logs,this::handleIncomingLink);
         bundle=SiteBundle.get(this,logs);
         if((state==null||restoringLiveWebsite)&&bundle.pending())bundle.apply();
-        announcement=new ReleaseAnnouncement(this,state!=null&&state.getBoolean("release-shown",false));
+        announcement=new ReleaseAnnouncement(this);
         try{readinessScript=bundle.read("android-ready.js");}catch(java.io.IOException e){throw new IllegalStateException("Missing readiness script",e);}
         siteTheme=SiteTheme.load(this);
         buildViews();downloads=new Downloads(this,logs,appNetwork,()->web.getSettings().getUserAgentString(),this::open,
@@ -370,7 +370,7 @@ public class MainActivity extends Activity implements SiteTheme.Source {
                             && !startup.waitingForFrame() && !offlineFallback && resumed) {
                         offlineFallback = true;
                         downloads.connection(true, this::retryOnline);
-                        downloads.show();
+                        openOfflineLibrary();
                     }
                 }, 15000);
             }
@@ -438,16 +438,35 @@ public class MainActivity extends Activity implements SiteTheme.Source {
         if (fallback && !offlineFallback) {
             offlineFallback = true;
             downloads.connection(true, this::retryOnline);
-            downloads.show();
+            openOfflineLibrary();
         }
     }
     private final Runnable announceWhenReady = this::showStartupMessages;
 
-    private void showStartupMessages() {
-        if (destroyed || !resumed || !hasWindowFocus() || processingAuthReturn
-                || loading.getVisibility() == View.VISIBLE || toolsPage != null || custom != null
+    private void openOfflineLibrary() {
+        downloads.show();
+        // The library owns window focus at offline startup. Return there on dismissal.
+        offlineLaunchNotes = true;
+        showOfflineNotes();
+    }
+
+    private boolean busyForNotes() {
+        return processingAuthReturn || toolsPage != null || custom != null
                 || NavigationPolicy.watch(NavigationPolicy.path(currentUrl))
-                || (appSheet != null && appSheet.isShowing()) || announcement.isShowing()) return;
+                || (appSheet != null && appSheet.isShowing());
+    }
+
+    private void showOfflineNotes() {
+        if (!offlineLaunchNotes || destroyed || !resumed) return;
+        offlineLaunchNotes = false;
+        announcement.maybeShow(offlineFallback, busyForNotes());
+    }
+
+    private void showStartupMessages() {
+        if (destroyed || !resumed || !hasWindowFocus() || loading.getVisibility() == View.VISIBLE
+                || busyForNotes() || announcement.isShowing()) return;
+        announcement.maybeShow(pageReady || offlineFallback || siteContent.findViewWithTag("connection-error") != null, false);
+        if (announcement.isShowing()) return;
         if (!updatePromptShown && appUpdates.checking()) return;
         if (!updatePromptShown && appUpdates.showStartupPrompt()) {
             updatePromptShown = true;
@@ -467,7 +486,6 @@ public class MainActivity extends Activity implements SiteTheme.Source {
             showSheet(reminder);
             return;
         }
-        announcement.maybeShow(pageReady, false);
     }
     private void scheduleAnnouncement(){if(destroyed)return;handler.removeCallbacks(announceWhenReady);handler.postDelayed(announceWhenReady,400);}
     @Override public void onWindowFocusChanged(boolean focus){super.onWindowFocusChanged(focus);if(focus){if(toolsPage!=null)toolsPage.refresh();scheduleAnnouncement();}}
@@ -652,14 +670,15 @@ public class MainActivity extends Activity implements SiteTheme.Source {
     @Override public boolean onCreateOptionsMenu(Menu menu){menu.add("App tools").setShowAsAction(MenuItem.SHOW_AS_ACTION_NEVER);return true;}
     @Override public boolean onOptionsItemSelected(MenuItem item){toolsMenu();return true;}
     @Override public boolean onKeyLongPress(int key,KeyEvent event){if(key==KeyEvent.KEYCODE_BACK){toolsMenu();return true;}return super.onKeyLongPress(key,event);}
-    @Override protected void onSaveInstanceState(Bundle state){super.onSaveInstanceState(state);state.putString("url",currentUrl);state.putBoolean("release-shown",announcement!=null&&announcement.shown());state.putBoolean("update-prompt-shown",updatePromptShown);if(web!=null&&!processingAuthReturn)web.saveState(state);}
+    @Override protected void onSaveInstanceState(Bundle state){super.onSaveInstanceState(state);state.putString("url",currentUrl);state.putBoolean("update-prompt-shown",updatePromptShown);if(web!=null&&!processingAuthReturn)web.saveState(state);}
     @Override protected void onStart(){super.onStart();if(web!=null)web.onResume();}
     @Override protected void onResume(){super.onResume();resumed=true;if(browserLinks!=null)browserLinks.resumed();if(web!=null)web.onResume();if(announcement!=null)announcement.foreground(true);
         DownloadService.refresh(this);
         if(downloads!=null){
             downloads.recordTransferBoundary("App foregrounded");
             downloads.refreshPlayback();
-            openDownloadsFromNotification(getIntent());
+            if (openDownloadsFromNotification(getIntent())) offlineLaunchNotes = false;
+            else showOfflineNotes();
         }
         scheduleAnnouncement();}
     @Override protected void onPause(){resumed=false;if(announcement!=null)announcement.foreground(false);super.onPause();}

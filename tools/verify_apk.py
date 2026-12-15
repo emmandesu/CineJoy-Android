@@ -16,7 +16,8 @@ with zipfile.ZipFile(path) as apk:
     # Catch a stale incremental DEX even when the new manifest/version was packaged.
     for cls in ('AuthPolicy','AuthSession','BrowserLinks','AuthWindow','ReleaseAnnouncement','SubtitleBridge','SubtitlePolicy','LogCoalescer','AppNetwork','AppDnsResolver','LocalDnsProxy','NetworkUi','SiteBridge','PublicResources','PublicResourcePolicy','PopupPolicy','RustCore','StartupGate','StartupSplash','HolidayLights','HolidayBackdrop','AppToolsPage','WinkingLogoView'):
         assert ('Lpk/cinejoy/app/'+cls+';').encode() in dex,'Missing compiled class: '+cls
-    assert b'1.1.3-account-menu' in dex
+    assert b'changelog.json' in dex and b'seen-install' in dex
+    assert apk.read('assets/changelog.json') == (root/'app/src/main/assets/changelog.json').read_bytes()
     assert b'Lpk/cinejoy/app/LicenseCredits;' in dex
     assert apk.read('assets/licenses/CineJoy-MIT.txt') == (root/'LICENSE').read_bytes()
     for catalog in ('licenses/android.json', 'licenses/website.json', 'rust-licenses/inventory.json'):

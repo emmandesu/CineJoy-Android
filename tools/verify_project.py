@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 """Verify the asset snapshot and URL boundary without an emulator or Gradle download."""
-import hashlib,json,pathlib,re,subprocess,tempfile,urllib.parse,xml.etree.ElementTree as ET,struct
+import sys,hashlib,json,pathlib,re,subprocess,tempfile,urllib.parse,xml.etree.ElementTree as ET,struct
 ROOT=pathlib.Path(__file__).resolve().parents[1]
+subprocess.run([sys.executable, ROOT/'tools/changelog.py', '--check'], check=True)
 SITE=ROOT/'app/src/main/assets/site'
 snapshot=json.loads((SITE/'snapshot.json').read_text())
 assets=snapshot['assets']
