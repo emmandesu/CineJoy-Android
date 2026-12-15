@@ -7,8 +7,9 @@ Use this map to find the code for the feature being changed. Paths in the Androi
 | You menu and native shortcuts | `SiteBridge.java`, `MainActivity.java` | `app/src/main/assets/android-site.js` builds the shortcuts. `tests/site.test.cjs` covers menu lifecycle events. `tests/menu.browser.cjs` opens the bundled site in Chromium. |
 | App tools and theme | `AppToolsPage.java`, `SiteTheme.java`, `GlassUi.java` | The theme message originates in `android-site.js`. |
 | Download list and transfers | `Downloads.java`, `DownloadLibrary.java`, `DownloadService.java`, `DownloadTransfer.java` | `native/src/downloads.rs` handles Rust download logic. |
-| Saved movie artwork | `DownloadArtwork.java`, `DownloadCardBackground.java`, `Downloads.SavedDownloadCard` | `android-site.js` collects the poster and backdrop. `DownloadLibrary.java` caches them separately. |
-| Internal Player and controls | `InternalPlayerActivity.java`, `Media3InternalPlayer.java`, `InternalPlayerControls.java` | `PlaybackProgress.java` stores playback position. |
+| Saved library and offline mode | `DownloadShelf.java`, `Downloads.LibraryPage`, `DownloadDetails.java` | `MainActivity.java` and `StartupGate.java` handle fallback and reconnect. Episode numbers originate in `android-site.js`, `DownloadMetadata.java` or the filename. |
+| Saved movie artwork | `DownloadArtwork.java`, `DownloadCardBackground.java`, `Downloads.SavedDownloadCard` | `android-site.js` collects the poster and backdrop. `DownloadLibrary.java` caches them separately. `LibraryPage.loadVisible` requests decoded images for nearby cards. |
+| Internal Player and controls | `InternalPlayerActivity.java`, `Media3InternalPlayer.java`, `InternalPlayerControls.java` | `PlaybackProgress.java` stores playback position. `SeekPreview.java` reads local keyframes on a worker while scrubbing. |
 | Startup and artwork | `StartupGate.java`, `StartupSplash.java`, `HolidayBackdrop.java`, `HolidayLights.java` | Launcher and splash drawables live in `app/src/main/res/drawable/`. |
 | Release version and updates | `ReleaseAnnouncement.java`, `GitHubUpdates.java` | `app/build.gradle` defines the Android version. `tools/verify_apk.py` checks the package. `tools/package_abi_release.py` creates and checks the per-architecture APKs. |
 

@@ -22,10 +22,11 @@ final class DownloadArtwork {
         this.library = library;
     }
 
-    static boolean needsRefresh(DownloadLibrary.Entry entry) {
+    static boolean needsRefresh(DownloadLibrary.Entry entry, boolean grid) {
+        if (!grid && entry.backdrop != null) return false;
         return entry.cover == null || entry.cover.getWidth() <= 342
                 || entry.cover.getWidth() >= entry.cover.getHeight()
-                || (entry.complete() && !entry.movie.backdrop.isEmpty() && entry.backdrop == null);
+                || (!grid && !entry.movie.backdrop.isEmpty());
     }
 
     static String posterFromPage(String head) {

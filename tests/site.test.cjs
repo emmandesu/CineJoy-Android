@@ -306,3 +306,17 @@ test('signed-in account toolbar is repaired without a You label or bar class',as
    assert.ok(f.messages.some(m=>m.type==='menu-state'&&m.state==='restored'));
  }finally{f.close();}
 });
+
+test('TV downloads preserve the selected episode without saving the query string',()=>{
+ const f=fixture('https://cinejoy.pk/tv/100-signal?season=2&episode=4');
+ try {
+   const doc=f.w.document;
+   doc.title='Signal | Cinejoy';
+   assert.equal(f.w.__cinejoyDownloadMovie().episode,'S2E4');
+   assert.equal(f.w.__cinejoyDownloadMovie().path,'/tv/100-signal');
+   doc.body.innerHTML='<div role="dialog"><p>Season 3 Episode 5</p> <button>Download</button></div>';
+   assert.equal(f.w.__cinejoyDownloadMovie(doc.querySelector('button')).episode,'S3E5');
+   f.w.history.pushState({},'','/movie/100?season=1&episode=9');
+   assert.equal(f.w.__cinejoyDownloadMovie().episode,undefined);
+ } finally { f.close(); }
+});

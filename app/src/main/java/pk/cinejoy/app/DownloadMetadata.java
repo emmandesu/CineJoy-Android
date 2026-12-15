@@ -29,6 +29,8 @@ final class DownloadMetadata {
         return path.matches("/[a-zA-Z0-9_-]{1,180}\\.(?i:jpg|jpeg|png|webp)") ? path : "";
     }
 
+    String episodeCode() { return DownloadShelf.code(data.optString("episode")); }
+
     String catalogPath() {
         java.util.regex.Matcher match = java.util.regex.Pattern.compile(
                 "^/(?:watch/)?(movies?|tv|series)/([0-9]{1,10})(?:-[^/]+)?/?$").matcher(data.optString("path"));
@@ -104,7 +106,14 @@ final class DownloadMetadata {
         String suffix = !fromResponse.isEmpty() ? fromResponse
                 : fromMime != null ? extension("file." + fromMime) : "";
         if (suffix.isEmpty()) suffix = extension(suggested);
-        return baseFilename() + (suffix.isEmpty() ? "" : "." + suffix);
+        String base = baseFilename();
+        if (!catalogPath().startsWith("/movie/") && DownloadShelf.code(title).isEmpty()) {
+            String episode = DownloadShelf.code(suggested);
+            if (episode.isEmpty()) episode = DownloadShelf.code(URLUtil.guessFileName(url, disposition, mime));
+            if (episode.isEmpty()) episode = episodeCode();
+            if (!episode.isEmpty()) base += " " + episode;
+        }
+        return base + (suffix.isEmpty() ? "" : "." + suffix);
     }
 
     String baseFilename() {

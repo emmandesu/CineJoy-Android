@@ -77,7 +77,7 @@ public final class InternalPlayerActivity extends Activity implements SiteTheme.
     };
     static void open(Activity activity, DownloadLibrary.Entry entry, boolean startOver) {
         Intent intent = new Intent(activity, InternalPlayerActivity.class).setData(entry.uri)
-                .putExtra(TITLE, entry.title).putExtra(MIME, entry.mime).putExtra(DOWNLOAD_ID, entry.id)
+                .putExtra(TITLE, new DownloadShelf.Part(entry).title()).putExtra(MIME, entry.mime).putExtra(DOWNLOAD_ID, entry.id)
                 .putExtra(START_OVER, startOver).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
         activity.startActivity(intent);
     }
@@ -159,6 +159,7 @@ public final class InternalPlayerActivity extends Activity implements SiteTheme.
                     int edge = GlassUi.dp(this, 16);
                     subtitles.setPadding(edge, 0, edge, clearance);
                 });
+        controls.previewSource(file);
         root.addView(controls, new FrameLayout.LayoutParams(-1, -1));
         if (state != null && state.getBoolean("controls-locked")) controls.setLocked(true);
         player = new Media3InternalPlayer(playerView, this::playbackChanged, this::playbackError, subtitles::setCues);

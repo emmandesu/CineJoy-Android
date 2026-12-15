@@ -20,6 +20,13 @@ Version 1.0.0 uses `pk.cinejoy.emflo` and installs separately from earlier CineJ
 - In-app APK updates from GitHub
 - App tools for sharing or reloading pages, checking connection details, and exporting logs
 
+## In testing
+
+- Downloads opens automatically when CineJoy starts offline. Saved videos, artwork, descriptions, and playback progress remain available.
+- Search by title, filename, or episode. Sort by date added, title, size, or duration. Episodes with recognizable season and episode numbers appear together under their series.
+- Drag the Internal Player timeline to preview nearby frames on supported devices. When a preview is unavailable, the player still shows the time.
+- The library loads artwork near the visible area and limits the memory used by cached images.
+
 ## Build from source
 
 Install JDK 17, Python 3, Rust via rustup, and Android SDK 36 with Build Tools 35.0.0 and NDK 29.0.14206865. Set `ANDROID_HOME` to your SDK directory.

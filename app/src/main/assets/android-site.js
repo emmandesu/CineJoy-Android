@@ -145,6 +145,14 @@
     const wide=titleImages.find(img=>img.naturalWidth>img.naturalHeight);
     const backdrop=record?.backdrop||(matchesPage&&thumbnail(wide?.currentSrc||wide?.src));
     const artwork=backdrop?{backdrop}:{};
+    if(matchesPage&&catalogId.startsWith('tv/')){
+      const query=new URLSearchParams(location.search);
+      const season=query.get('season')||query.get('s'),episode=query.get('episode')||query.get('e');
+      const label=target?.closest('[role="dialog"],dialog,[aria-modal="true"]')?.textContent||'';
+      const numbers=[...label.matchAll(/\bS(?:eason)?\s*(\d{1,3})[ ._-]*E(?:p(?:isode)?)?\s*(\d{1,4})\b/gi)];
+      if(numbers.length===1)artwork.episode='S'+numbers[0][1]+'E'+numbers[0][2];
+      else if(/^\d{1,3}$/.test(season)&&/^\d{1,4}$/.test(episode))artwork.episode='S'+season+'E'+episode;
+    }
     if(!matchesPage)return {path,title,summary:record?.summary||'',durationMinutes:record?.durationMinutes||0,poster:record?.poster||'',...artwork};
     const overview=[...document.querySelectorAll('[itemprop="description"], p.line-clamp-3, p.leading-relaxed.text-white\\/70')]
       .find(element=>visible(element)&&clean(element.textContent,2500).length>20);

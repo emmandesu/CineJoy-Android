@@ -95,7 +95,7 @@ public final class ManagedDownloadsTest {
         assertEquals("The Shining", updated.title);
         assertEquals(details.summary, updated.movie.summary);
         assertEquals(details.durationMs, updated.durationMs);
-        assertNotNull(updated.cover);
+        assertNotNull(library.withArtwork(updated).cover);
         assertTrue(updated.playable());
 
         android.net.Uri savedUri = job.uri;

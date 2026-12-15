@@ -18,11 +18,11 @@ import android.os.StatFs;
 import android.provider.DocumentsContract;
 import android.provider.OpenableColumns;
 import android.util.AtomicFile;
+import android.util.LruCache;
 import android.webkit.MimeTypeMap;
 import java.io.File;
 import java.io.FileOutputStream;
 import java.io.IOException;
-import java.lang.ref.WeakReference;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.HashMap;
@@ -44,8 +44,13 @@ final class DownloadLibrary {
     private final DownloadManager manager;
     private final SharedPreferences preferences;
     private final Map<Uri, Metadata> metadata = new HashMap<>();
-    // The current list already holds the visible bitmaps. Reuse them across the four-second refresh.
-    private final Map<String, WeakReference<Bitmap>> covers = new HashMap<>();
+    // Decoded covers are shared between the visible cards and the details page.
+    private final LruCache<String, Bitmap> covers = new LruCache<String, Bitmap>(
+            (int) Math.min(24 * 1024 * 1024, Runtime.getRuntime().maxMemory() / 12)) {
+        @Override protected int sizeOf(String name, Bitmap bitmap) { return bitmap.getAllocationByteCount(); }
+    };
+    void trimArtwork() { covers.evictAll(); }
+
     private final File artwork;
 
     DownloadLibrary(Context context, DownloadManager manager) {
@@ -57,6 +62,7 @@ final class DownloadLibrary {
 
     static final class Entry {
         final long id;
+        final long added;
         final Uri uri;
         final String title;
         final String filename;
@@ -82,6 +88,14 @@ final class DownloadLibrary {
         Entry(long id, Uri uri, String title, String mime, int status, int reason,
               long bytes, long size, long durationMs, DownloadMetadata movie, Bitmap cover,
               Bitmap backdrop, DownloadMedia media, String label, int width, int height) {
+            this(id, uri, title, mime, status, reason, bytes, size, durationMs, movie, cover, backdrop,
+                    media, label, width, height, id < 0 ? -id : 0);
+        }
+
+        private Entry(long id, Uri uri, String title, String mime, int status, int reason,
+              long bytes, long size, long durationMs, DownloadMetadata movie, Bitmap cover,
+              Bitmap backdrop, DownloadMedia media, String label, int width, int height, long added) {
+            this.added = added;
             this.id = id;
             this.uri = uri;
             this.title = label != null ? label : movie != null ? movie.title : title;
@@ -161,6 +175,14 @@ final class DownloadLibrary {
         return "SD";
     }
 
+    DownloadShelf.Sort sort() {
+        return DownloadShelf.Sort.read(preferences.getString("shelf-sort", ""));
+    }
+
+    void sort(DownloadShelf.Sort sort) {
+        preferences.edit().putString("shelf-sort", sort.name()).apply();
+    }
+
     boolean posterGrid() { return preferences.getBoolean(POSTER_GRID, false); }
 
     void setPosterGrid(boolean enabled) { preferences.edit().putBoolean(POSTER_GRID, enabled).apply(); }
@@ -210,7 +232,7 @@ final class DownloadLibrary {
                     String title = text(cursor, DownloadManager.COLUMN_TITLE, "Downloaded file");
                     String mime = text(cursor, DownloadManager.COLUMN_MEDIA_TYPE, null);
                     DownloadMetadata movie = movie(id);
-                    Bitmap cover = movie == null ? null : cover(id, false);
+                    Bitmap cover = movie == null || status == DownloadManager.STATUS_SUCCESSFUL ? null : cover(id, false);
                     if (status == DownloadManager.STATUS_SUCCESSFUL) {
                         Uri uri = manager.getUriForDownloadedFile(id);
                         if (uri == null) continue;
@@ -225,7 +247,7 @@ final class DownloadLibrary {
         }
         ManagedDownloads managed = ManagedDownloads.get(context);
         for (ManagedDownloads.Job job : managed.entries()) {
-            Bitmap cover = job.movie == null ? null : cover(job.id, false);
+            Bitmap cover = job.movie == null || job.state == DownloadManager.STATUS_SUCCESSFUL ? null : cover(job.id, false);
             if (job.state == DownloadManager.STATUS_SUCCESSFUL) {
                 Metadata info = fileMetadata(job.uri, job.name, job.mime, job.total, 0, job.movie);
                 if (info != null) {
@@ -283,7 +305,8 @@ final class DownloadLibrary {
         }
         return new Entry(id, uri, filename, info.mime, DownloadManager.STATUS_SUCCESSFUL, 0,
                 bytes, info.size, info.durationMs, movie, cover,
-                movie == null ? null : cover(id, true), info.media, label, info.width, info.height);
+                null, info.media, label, info.width, info.height,
+                id < 0 ? -id : id > 0 ? info.modified : preferences.getLong("added-" + uri, 0));
     }
 
     private static String titleKey(long id, Uri uri) {
@@ -301,8 +324,9 @@ final class DownloadLibrary {
 
     void remember(Uri uri) {
         Set<String> files = new HashSet<>(preferences.getStringSet(PICKED_FILES, Collections.emptySet()));
-        files.add(uri.toString());
-        preferences.edit().putStringSet(PICKED_FILES, files).apply();
+        if (!files.add(uri.toString())) return;
+        preferences.edit().putLong("added-" + uri, System.currentTimeMillis())
+                .putStringSet(PICKED_FILES, files).apply();
     }
 
     boolean canDelete(Entry entry) {
@@ -338,7 +362,7 @@ final class DownloadLibrary {
                         || !DocumentsContract.deleteDocument(context.getContentResolver(), uri))) return false;
                 Set<String> files = new HashSet<>(preferences.getStringSet(PICKED_FILES, Collections.emptySet()));
                 files.remove(uri.toString());
-                preferences.edit().putStringSet(PICKED_FILES, files).apply();
+                preferences.edit().remove("added-" + uri).putStringSet(PICKED_FILES, files).apply();
                 for (android.content.UriPermission permission : context.getContentResolver().getPersistedUriPermissions()) {
                     if (!uri.equals(permission.getUri())) continue;
                     int flags = (permission.isReadPermission() ? Intent.FLAG_GRANT_READ_URI_PERMISSION : 0)
@@ -405,15 +429,35 @@ final class DownloadLibrary {
         return id + (backdrop ? "-backdrop.webp" : ".webp");
     }
 
+    synchronized Entry withArtwork(Entry e) {
+        if (e.movie == null) return e;
+        return illustrated(e, cover(e.id, false), cover(e.id, true));
+    }
+
+    synchronized Entry cardArtwork(Entry e, boolean grid) {
+        if (e.movie == null) return e;
+        if (grid) {
+            Bitmap poster = cover(e.id, false);
+            return illustrated(e, poster, poster == null || poster.getWidth() >= poster.getHeight()
+                    ? cover(e.id, true) : null);
+        }
+        Bitmap scene = cover(e.id, true);
+        return illustrated(e, scene == null ? cover(e.id, false) : null, scene);
+    }
+
+    private Entry illustrated(Entry e, Bitmap poster, Bitmap scene) {
+        return new Entry(e.id, e.uri, e.filename, e.mime, e.status, e.reason, e.bytes, e.size,
+                e.fileDurationMs, e.movie, poster, scene, e.media, e.title, e.width, e.height, e.added);
+    }
+
     private synchronized Bitmap cover(long id, boolean backdrop) {
         String name = artworkName(id, backdrop);
-        WeakReference<Bitmap> ref = covers.get(name);
-        Bitmap cached = ref == null ? null : ref.get();
+        Bitmap cached = covers.get(name);
         if (cached != null) return cached;
         File file = new File(artwork, name);
         if (!file.isFile()) return null;
         Bitmap image = BitmapFactory.decodeFile(file.getPath());
-        if (image != null) covers.put(name, new WeakReference<>(image));
+        if (image != null) covers.put(name, image);
         return image;
     }
 
@@ -427,7 +471,7 @@ final class DownloadLibrary {
         try {
             if (!image.compress(Bitmap.CompressFormat.WEBP, 95, output)) throw new IOException("Could not encode cover");
             target.finishWrite(output);
-            covers.put(name, new WeakReference<>(image));
+            covers.put(name, image);
             return true;
         } catch (IOException | RuntimeException failure) {
             target.failWrite(output);

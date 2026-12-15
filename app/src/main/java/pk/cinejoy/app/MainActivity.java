@@ -59,6 +59,15 @@ public class MainActivity extends Activity implements SiteTheme.Source {
     private AppNetwork appNetwork;
     private PublicResources publicResources;
     private boolean networkReady;
+    private boolean offlineFallback;
+    private final Runnable checkDisconnected = () -> {
+        if (this.destroyed || online()) return;
+        if (loading.getVisibility() == View.VISIBLE) {
+            showError("You’re offline", "Your saved files are available in Downloads.");
+        } else {
+            downloads.connection(true, this::retryOnline);
+        }
+    };
     private View custom;
     private WebChromeClient.CustomViewCallback customCallback;
     private boolean destroyed,resumed;
@@ -125,7 +134,7 @@ public class MainActivity extends Activity implements SiteTheme.Source {
             if(handleLinkIntent(getIntent())){ /* Valid return opened after DNS is ready. */ }
             else if(state==null||restoringLiveWebsite||web.restoreState(state)==null)open(currentUrl);
             else {beginLoading();checkReady(loadGeneration);}
-            bundle.autoCheck();
+            if (online()) bundle.autoCheck();
         });
     }
     private void buildViews(){
@@ -201,7 +210,7 @@ public class MainActivity extends Activity implements SiteTheme.Source {
             @Override public void onReceivedError(WebView v,WebResourceRequest r,WebResourceError e){
                 lastError=(r.isForMainFrame()?"Page: ":"Resource: ")+"WebView "+e.getErrorCode()+" · "+safeHost(r.getUrl().toString())+" · "+errorName(e.getErrorCode());
                 logs.record("ERROR","webview",lastError+" · "+LogSanitizer.url(r.getUrl().toString()));
-                if(r.isForMainFrame())showError("This page could not connect",lastError);
+                if(r.isForMainFrame())showError("This page could not connect",lastError,true);
             }
             @Override public void onReceivedHttpError(WebView v,WebResourceRequest r,WebResourceResponse response){
                 lastError=(r.isForMainFrame()?"Page: ":"Resource: ")+"HTTP "+response.getStatusCode()+" · "+safeHost(r.getUrl().toString());
@@ -215,7 +224,7 @@ public class MainActivity extends Activity implements SiteTheme.Source {
                                         + "). Try again later.", Toast.LENGTH_LONG).show();
                     }
                 }
-                if(r.isForMainFrame())showError("Website returned an error",lastError);
+                if(r.isForMainFrame())showError("Website returned an error",lastError,response.getStatusCode() >= 500);
             }
             @Override public void onReceivedSslError(WebView v,SslErrorHandler ssl,SslError error){
                 ssl.cancel();lastError="TLS certificate error "+error.getPrimaryError()+" · "+safeHost(error.getUrl());
@@ -317,6 +326,10 @@ public class MainActivity extends Activity implements SiteTheme.Source {
                 web.postVisualStateCallback(generation,new WebView.VisualStateCallback(){
                     @Override public void onComplete(long request){
                         if(destroyed||!startup.rendered(generation))return;
+                        if (offlineFallback) {
+                            offlineFallback = false;
+                            downloads.connection(false, MainActivity.this::retryOnline);
+                        }
                         pageReady=true;navigationProgress.setVisibility(View.GONE);removeError();
                         bundle.confirm();logs.record("INFO","page","Frontend rendered · "+bundle.source());
                         if(loading.getVisibility()==View.VISIBLE)loading.finish(()->{if(!destroyed)updateAppTools();});else updateAppTools();
@@ -344,7 +357,23 @@ public class MainActivity extends Activity implements SiteTheme.Source {
         handler.postDelayed(()->{
             if(destroyed||!startup.current(generation)||startup.ready())return;
             if(!online()){showError("You’re offline","Connect to Wi-Fi or mobile data. Your downloads are still available.");return;}
-            if(!startup.complete())loading.slow();
+            NetworkCapabilities caps = connectivity.getNetworkCapabilities(connectivity.getActiveNetwork());
+            if (caps == null || !caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED)) {
+                showError("This page could not connect", "Your network has no internet access.", true);
+                return;
+            }
+            if(!startup.complete()) {
+                loading.slow();
+                // The local HTML can open even when the remote catalogue never responds.
+                handler.postDelayed(() -> {
+                    if (!destroyed && startup.current(generation) && !startup.complete()
+                            && !startup.waitingForFrame() && !offlineFallback && resumed) {
+                        offlineFallback = true;
+                        downloads.connection(true, this::retryOnline);
+                        downloads.show();
+                    }
+                }, 15000);
+            }
             logs.record("WARN","page","Still waiting for usable content or its first rendered frame");
         },15000);
     }
@@ -353,23 +382,64 @@ public class MainActivity extends Activity implements SiteTheme.Source {
         NetworkCapabilities c=connectivity.getNetworkCapabilities(connectivity.getActiveNetwork());
         return c!=null&&c.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET);
     }
+    private void retryOnline() {
+        if (destroyed) return;
+        if (!online()) {
+            Toast.makeText(this, "No connection yet. Your saved files are available.", Toast.LENGTH_SHORT).show();
+            return;
+        }
+        open(currentUrl);
+    }
+
     private void watchConnectivity(){
         connectivity=(ConnectivityManager)getSystemService(CONNECTIVITY_SERVICE);
         networkCallback=new ConnectivityManager.NetworkCallback(){
-            @Override public void onAvailable(Network network){appNetwork.clearCache();logs.record("INFO","network","Network available; app DNS cache cleared");}
-            @Override public void onLost(Network network){logs.record("WARN","network","Network lost");handler.post(()->{if(!destroyed&&!online()&&loading.getVisibility()==View.VISIBLE)showError("You’re offline","Connect to Wi-Fi or mobile data to browse CineJoy. Your downloads are still available.");});}
+            @Override public void onAvailable(Network network) {
+                appNetwork.clearCache();
+                logs.record("INFO","network","Network available; app DNS cache cleared");
+            }
+            @Override public void onCapabilitiesChanged(Network network, NetworkCapabilities capabilities) {
+                if (!capabilities.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED)) return;
+                handler.post(() -> {
+                    if (destroyed || !network.equals(connectivity.getActiveNetwork())) return;
+                    handler.removeCallbacks(checkDisconnected);
+                    if (offlineFallback && networkReady && siteContent.findViewWithTag("connection-error") != null) {
+                        open(currentUrl);
+                    } else if (!offlineFallback) downloads.connection(false, MainActivity.this::retryOnline);
+                });
+            }
+            @Override public void onLost(Network network) {
+                logs.record("WARN","network","Network lost");
+                handler.removeCallbacks(checkDisconnected);
+                handler.postDelayed(checkDisconnected, 1200);
+            }
         };
         connectivity.registerDefaultNetworkCallback(networkCallback);
     }
-    private void showError(String title,String detail){
+
+    @Override public void onTrimMemory(int level) {
+        super.onTrimMemory(level);
+        if (downloads != null && level >= TRIM_MEMORY_RUNNING_LOW) downloads.trimArtwork();
+    }
+
+    private void showError(String title, String detail) { showError(title, detail, false); }
+
+    private void showError(String title, String detail, boolean unavailable) {
         if(destroyed)return;
         logs.record("ERROR","page",title+" · "+detail);
-        if(bundle.rollbackTrial()&&online()){open(currentUrl);return;}
+        boolean connected = online();
+        if(connected && bundle.rollbackTrial()){open(currentUrl);return;}
+        boolean fallback = startup.useDownloads(connected, unavailable);
         startup.fail();readinessInFlight=false;pageReady=false;updateAppTools();loading.dispose();loading.setVisibility(View.GONE);navigationProgress.setVisibility(View.GONE);removeError();
         View screen=GlassUi.offline(this,title,detail,online(),()->open(currentUrl),downloads::show,()->{
             try{startActivity(new Intent(Build.VERSION.SDK_INT>=29?Settings.Panel.ACTION_INTERNET_CONNECTIVITY:Settings.ACTION_WIRELESS_SETTINGS));}catch(ActivityNotFoundException ignored){}
         },this::toolsMenu,this::about);
         siteContent.addView(screen,new FrameLayout.LayoutParams(-1,-1));
+        if (fallback && !offlineFallback) {
+            offlineFallback = true;
+            downloads.connection(true, this::retryOnline);
+            downloads.show();
+        }
     }
     private final Runnable announceWhenReady = this::showStartupMessages;
 

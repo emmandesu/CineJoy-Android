@@ -35,12 +35,13 @@ final class InternalPlayerControls extends FrameLayout {
     private final SeekBar brightness;
     private final FrameLayout lockButton;
     private final FrameLayout fullscreen;
-    private final LinearLayout footer;
+    private final LinearLayout footer, middle;
     private final TextView skipFeedback;
     private final TextView bufferStatus;
     private final TextView elapsed;
     private final TextView length;
     private final SeekBar timeline;
+    private final SeekPreview preview;
     private final Runnable tick = this::update;
     private final Runnable hide = () -> setControlsVisible(false);
     private final Runnable hideUnlock = this::fadeUnlock;
@@ -113,7 +114,7 @@ final class InternalPlayerControls extends FrameLayout {
         header.addView(name, new LinearLayout.LayoutParams(0, -2, 1));
         overlay.addView(header, new LayoutParams(-1, -2, Gravity.TOP));
 
-        LinearLayout middle = GlassUi.row(context);
+        middle = GlassUi.row(context);
         FrameLayout rewind = skip("skip-back", "Back 10 seconds", -SKIP_MS);
         rewindSpacing = new LinearLayout.LayoutParams(dp(52), dp(52));
         middle.addView(rewind, rewindSpacing);
@@ -175,9 +176,15 @@ final class InternalPlayerControls extends FrameLayout {
         });
         roundButton(bufferStatus, false, 0);
         addView(bufferStatus, new LayoutParams(feedbackPosition));
+        preview = new SeekPreview(context);
+        overlay.addView(preview, new LayoutParams(dp(148), dp(84), Gravity.TOP | Gravity.START));
         timeline.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
             @Override public void onStartTrackingTouch(SeekBar bar) {
                 scrubbing = true;
+                middle.setVisibility(INVISIBLE);
+                brightnessPanel.setVisibility(INVISIBLE);
+                lockButton.setVisibility(INVISIBLE);
+                if (canSeek()) preview.show(bar, player.duration() * bar.getProgress() / SEEK_STEPS);
                 resetHide();
             }
 
@@ -185,13 +192,16 @@ final class InternalPlayerControls extends FrameLayout {
                 if (!fromUser || !canSeek()) return;
                 long position = player.duration() * progress / SEEK_STEPS;
                 elapsed.setText(DownloadLibrary.duration(position));
-                if (!scrubbing) {
-                    player.seekTo(position);
-                }
+                if (scrubbing) preview.show(bar, position);
+                else player.seekTo(position);
             }
 
             @Override public void onStopTrackingTouch(SeekBar bar) {
                 scrubbing = false;
+                preview.hide();
+                middle.setVisibility(VISIBLE);
+                brightnessPanel.setVisibility(VISIBLE);
+                if (!locked && overlayVisible()) lockButton.setVisibility(VISIBLE);
                 if (canSeek()) player.seekTo(player.duration() * bar.getProgress() / SEEK_STEPS);
                 update();
                 resetHide();
@@ -409,11 +419,16 @@ final class InternalPlayerControls extends FrameLayout {
         super.onMeasure(widthSpec, heightSpec);
     }
 
+    void previewSource(android.net.Uri file) { preview.source(file); }
+
     void attach(Media3InternalPlayer current) {
+        if (current == null) preview.close();
         showSkipFeedback(0);
         player = current;
         updateBufferStatus();
         scrubbing = false;
+        middle.setVisibility(VISIBLE);
+        brightnessPanel.setVisibility(VISIBLE);
         adjustingBrightness = false;
         wasPlaying = false;
         setControlsVisible(current != null);
@@ -525,11 +540,12 @@ final class InternalPlayerControls extends FrameLayout {
 
     private void setControlsVisible(boolean visible) {
         boolean show = visible && !locked && !menuOpen;
+        if (!show) preview.hide();
         overlay.setVisibility(show ? VISIBLE : INVISIBLE);
         updateCaptionClearance();
         if (!locked) {
             resetUnlockFade();
-            lockButton.setVisibility(show ? VISIBLE : INVISIBLE);
+            lockButton.setVisibility(show && !scrubbing ? VISIBLE : INVISIBLE);
         }
         touchTarget.setContentDescription(locked ? "Show unlock control"
                 : show ? "Hide playback controls" : "Show playback controls");
@@ -552,6 +568,7 @@ final class InternalPlayerControls extends FrameLayout {
     }
 
     @Override protected void onDetachedFromWindow() {
+        preview.close();
         removeCallbacks(tick);
         removeCallbacks(hide);
         removeCallbacks(revealBufferStatus);

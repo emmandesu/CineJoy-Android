@@ -7,6 +7,9 @@ final class StartupGate {
     int begin(){generation++;consecutive=0;ready=false;pendingFrame=false;failed=false;return generation;}
     boolean current(int value){return value==generation&&!failed;}
     boolean complete(){return complete;}
+    boolean useDownloads(boolean connected, boolean unavailable) {
+        return !connected || (!complete && unavailable);
+    }
     boolean ready(){return ready;}
     boolean waitingForFrame(){return pendingFrame;}
     boolean sample(int value,boolean usable){

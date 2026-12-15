@@ -168,6 +168,10 @@ final class ManagedDownloads {
             return false;
         }
         String name = movie.baseFilename();
+        String episode = DownloadShelf.code(job.name);
+        if (!episode.isEmpty() && movie.catalogPath().startsWith("/tv/") && DownloadShelf.code(name).isEmpty()) {
+            name += " " + episode;
+        }
         if (media != null) name = media.filename(name);
         else name += job.name.substring(DownloadMedia.stem(job.name).length());
         if (renameFile(job, name, job.mime)) save(job, true);
