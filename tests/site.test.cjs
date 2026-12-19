@@ -320,3 +320,68 @@ test('TV downloads preserve the selected episode without saving the query string
    assert.equal(f.w.__cinejoyDownloadMovie().episode,undefined);
  } finally { f.close(); }
 });
+function streamHeader(document){
+ const row=document.createElement('div');
+ row.className='absolute top-0 flex justify-between';
+ row.innerHTML='<button aria-label="Back"></button><button title="View details">Title</button><div class="flex justify-end"></div>';
+ document.querySelector('.player-root').append(row);
+ return row;
+}
+const settleStream=()=>new Promise(resolve=>setTimeout(resolve,0));
+test('streaming Cast uses the top actions, ignores synthetic taps and preserves playback and subtitles',async()=>{
+ const f=fixture();
+ try{
+  const d=f.w.document,row=streamHeader(d);
+  const subs=d.createElement('button');subs.setAttribute('aria-label','Subtitles');
+  let opened=0;subs.onclick=()=>opened++;d.querySelector('#controls').append(subs);
+  await settleStream();
+  const cast=row.lastElementChild.querySelector('[data-emflo-cast]');
+  assert.equal(cast.title,'Cast screen');
+  assert.equal(d.querySelectorAll('[data-emflo-cast]').length,1);
+  const actions=()=>f.messages.filter(m=>m.type==='stream-cast');
+  cast.click();f.click(cast,false);assert.equal(actions().length,0);
+  assert.equal(f.click(cast.querySelector('path')).stopped,true);
+  assert.deepEqual(actions(),[{type:'stream-cast',subtitles:true}]);
+  f.w.__cinejoyCastStatus(1);assert.equal(cast.title,'Connecting to display');
+  f.w.__cinejoyCastStatus(2);assert.equal(cast.getAttribute('aria-pressed'),'true');
+  assert.equal(f.w.__cinejoyStreamSubtitles(),true);assert.equal(opened,1);
+  subs.remove();assert.equal(f.w.__cinejoyStreamSubtitles(),false);
+  f.click(cast);assert.deepEqual(actions()[1],{type:'stream-cast',subtitles:false});
+  f.w.__cinejoyCastStatus(0);assert.equal(cast.title,'Cast screen');
+  assert.equal(f.v.currentTime,154);assert.deepEqual(f.counts(),{paused:0,played:0,loaded:0});
+ }finally{f.close();}
+});
+test('movie and TV controls can hide, remount or be cloned without duplicating Cast or losing its state',async()=>{
+ const f=fixture('https://cinejoy.pk/watch/tv/123/1/2');
+ try{
+  const d=f.w.document,row=streamHeader(d);
+  await settleStream();
+  f.w.__cinejoyCastStatus(2);
+  row.replaceWith(row.cloneNode(true));
+  await settleStream();
+  const cast=d.querySelector('[data-emflo-cast]');
+  assert.equal(cast.title,'Casting screen');assert.equal(f.click(cast).stopped,true);
+  assert.equal(d.querySelectorAll('[data-emflo-cast]').length,1);
+  cast.parentElement.parentElement.remove();await settleStream();
+  assert.equal(d.querySelector('[data-emflo-cast]'),null);
+  streamHeader(d);await settleStream();
+  assert.equal(d.querySelector('[data-emflo-cast]').title,'Casting screen');
+  f.v.remove();await settleStream();
+  assert.equal(d.querySelector('[data-emflo-cast]'),null);
+  assert.deepEqual(f.messages.filter(m=>m.type==='stream-player').map(m=>m.mounted),[true,false]);
+  assert.equal(f.w.__cinejoyStreamSubtitles(),false);
+ }finally{f.close();}
+});
+test('streaming Cast stays out of untrusted pages and unrelated video controls',async()=>{
+ for(const [url,bridge] of [['https://cinejoy.pk.evil.example/',true],['https://cinejoy.pk/watch/movie/1',false],['https://cinejoy.pk/',true]]){
+  const f=fixture(url,bridge);
+  try{
+   const d=f.w.document;
+   streamHeader(d);
+   if(url==='https://cinejoy.pk/')f.v.parentElement.className='preview';
+   await settleStream();
+   assert.equal(d.querySelector('[data-emflo-cast]'),null);
+   assert.equal(f.messages.some(m=>m.type==='stream-cast'),false);
+  }finally{f.close();}
+ }
+});

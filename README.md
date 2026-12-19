@@ -35,6 +35,10 @@ Install the APK for your device over your existing CineJoy 1.x app to keep your 
 - App tools for sharing or reloading pages, checking connection details, and exporting logs
 - Read the changelog offline under **App tools → About → Changelog**. It also opens once after installation or an update.
 
+## In testing
+
+CineJoy’s streaming player now has **Cast** in the upper-right corner for movies and episodes. Tap it to mirror your screen on a compatible display. Choose **Cast → Subtitles** when available to open CineJoy’s subtitle menu. Keep the player open while watching. Notifications and other apps can appear on the TV until you stop mirroring.
+
 ## Build from source
 
 Install JDK 17, Python 3, Rust via rustup, and Android SDK 36 with Build Tools 35.0.0 and NDK 29.0.14206865. Set `ANDROID_HOME` to your SDK directory.

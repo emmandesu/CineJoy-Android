@@ -164,6 +164,34 @@ public final class InternalPlayerTest {
         }
     }
 
+    @Test public void streamingCastReleasesPickerWhenWebsitePlayerUnmounts() {
+        try (ActivityController<Activity> controller = Robolectric.buildActivity(Activity.class).setup()) {
+            Activity activity = controller.get();
+            ArrayList<String> states = new ArrayList<>();
+            PlayerScreenCast casting = new PlayerScreenCast(activity,
+                    (device, connecting) -> states.add(device));
+            casting.start();
+            Dialog web = GlassUi.sheet(activity, "Cast screen", null);
+            web.setOnDismissListener(ignored -> casting.dismissed(web));
+            casting.show(web, sheet -> GlassUi.content(sheet).addView(
+                    GlassUi.menuItem(activity, "subtitles", "Subtitles", false, sheet::dismiss)));
+            assertTrue(web.isShowing());
+            assertNotNull(button(GlassUi.content(web), "Subtitles"));
+            assertNotNull(button(GlassUi.content(web), "Open Cast settings"));
+            assertFalse(states.isEmpty());
+            casting.stop();
+            advanceBy(1);
+            assertFalse(web.isShowing());
+            assertNull(ReflectionHelpers.getField(casting, "picker"));
+            // A different stream may not have a subtitle control.
+            casting.start();
+            Dialog next = GlassUi.sheet(activity, "Cast screen", null);
+            casting.show(next, null);
+            assertTrue(buttons(GlassUi.content(next), "Subtitles").isEmpty());
+            casting.stop();
+        }
+    }
+
     @Test public void castPickerTracksLiveVideoOnlyAndCanDisconnect() {
         try (ActivityController<InternalPlayerActivity> controller = castPlayer()) {
             InternalPlayerActivity activity = controller.get();

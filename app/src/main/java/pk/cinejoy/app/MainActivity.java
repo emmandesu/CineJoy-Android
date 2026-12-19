@@ -56,6 +56,7 @@ public class MainActivity extends Activity implements SiteTheme.Source {
     private WebView web;
     private SiteBundle bundle;
     private SiteBridge siteBridge;
+    private PlayerScreenCast streamCast;
     private AppNetwork appNetwork;
     private PublicResources publicResources;
     private boolean networkReady;
@@ -118,6 +119,16 @@ public class MainActivity extends Activity implements SiteTheme.Source {
                 downloads.useTheme(palette);
             }
             public void tools(){toolsMenu();}
+            public void streamingPlayer(boolean mounted) {
+                if (!mounted) {
+                    if (streamCast != null) streamCast.stop();
+                    streamCast = null;
+                } else if (streamCast == null && !destroyed) {
+                    streamCast = new PlayerScreenCast(MainActivity.this, siteBridge::castStatus);
+                    if (resumed) streamCast.start();
+                }
+            }
+            public void cast(boolean subtitles) { showStreamCast(subtitles); }
             public void downloads(DownloadMetadata movie){
                 if(announcement!=null)announcement.dismissForPlayback();
                 withDownloadMovie(web.getUrl(),movie,details->downloads.show(details,
@@ -649,6 +660,30 @@ public class MainActivity extends Activity implements SiteTheme.Source {
     }
     private void external(String url){browserLinks.openBrowser(AuthPolicy.displayUrl(url));}
     private void destroyPopup(WebView popup){if(popups.remove(popup)){popup.stopLoading();popup.destroy();}}
+    private void showStreamCast(boolean subtitles) {
+        if (!resumed || destroyed || streamCast == null || toolsPage != null
+                || (appSheet != null && appSheet.isShowing())) return;
+        PlayerScreenCast casting = streamCast;
+        Dialog sheet = GlassUi.sheet(this, "Cast screen", "On-screen subtitles are mirrored too.");
+        appSheet = sheet;
+        sheet.setOnDismissListener(ignored -> {
+            casting.dismissed(sheet);
+            if (appSheet == sheet) appSheet = null;
+            if (!destroyed && custom != null) immersive(true);
+        });
+        casting.show(sheet, subtitles ? this::addStreamSubtitles : null);
+    }
+
+    private void addStreamSubtitles(Dialog sheet) {
+        GlassUi.content(sheet).addView(GlassUi.menuItem(this, "subtitles", "Subtitles", false, () -> {
+            sheet.dismiss();
+            siteBridge.openStreamSubtitles(() -> {
+                if (resumed && streamCast != null)
+                    Toast.makeText(this, "Tap the video, then choose Subtitles.", Toast.LENGTH_SHORT).show();
+            });
+        }), new LinearLayout.LayoutParams(-1, -2));
+    }
+
     private void showFullscreen(View view,WebChromeClient.CustomViewCallback callback){
         if(custom!=null){callback.onCustomViewHidden();return;}custom=view;updateAppTools();customCallback=callback;body.setVisibility(View.GONE);fullscreen.setVisibility(View.VISIBLE);fullscreen.addView(view,new FrameLayout.LayoutParams(-1,-1));
         getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);setRequestedOrientation(ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE);immersive(true);
@@ -672,7 +707,7 @@ public class MainActivity extends Activity implements SiteTheme.Source {
     @Override public boolean onKeyLongPress(int key,KeyEvent event){if(key==KeyEvent.KEYCODE_BACK){toolsMenu();return true;}return super.onKeyLongPress(key,event);}
     @Override protected void onSaveInstanceState(Bundle state){super.onSaveInstanceState(state);state.putString("url",currentUrl);state.putBoolean("update-prompt-shown",updatePromptShown);if(web!=null&&!processingAuthReturn)web.saveState(state);}
     @Override protected void onStart(){super.onStart();if(web!=null)web.onResume();}
-    @Override protected void onResume(){super.onResume();resumed=true;if(browserLinks!=null)browserLinks.resumed();if(web!=null)web.onResume();if(announcement!=null)announcement.foreground(true);
+    @Override protected void onResume(){super.onResume();resumed=true;if(streamCast!=null)streamCast.start();if(browserLinks!=null)browserLinks.resumed();if(web!=null)web.onResume();if(announcement!=null)announcement.foreground(true);
         DownloadService.refresh(this);
         if(downloads!=null){
             downloads.recordTransferBoundary("App foregrounded");
@@ -683,6 +718,7 @@ public class MainActivity extends Activity implements SiteTheme.Source {
         scheduleAnnouncement();}
     @Override protected void onPause(){resumed=false;if(announcement!=null)announcement.foreground(false);super.onPause();}
     @Override protected void onStop(){
+        if(streamCast!=null)streamCast.stop();
         if(downloads!=null)downloads.recordTransferBoundary("App backgrounded");
         if(web!=null){web.evaluateJavascript("document.querySelectorAll('video,audio').forEach(v=>v.pause())",null);web.onPause();}
         super.onStop();

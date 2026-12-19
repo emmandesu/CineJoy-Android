@@ -17,6 +17,8 @@ final class SiteBridge {
         void popupAttempt(String url);
         void theme(SiteTheme palette);
         void tools();
+        void streamingPlayer(boolean mounted);
+        void cast(boolean subtitles);
         void downloads(DownloadMetadata movie);
     }
     private final WebView web;
@@ -54,12 +56,25 @@ final class SiteBridge {
                     case "external-link":listener.externalLink(json.optString("url"));break;
                     case "popup-attempt":listener.popupAttempt(json.optString("url"));break;
                     case "tools":listener.tools();break;
+                    case "stream-player":listener.streamingPlayer(json.optBoolean("mounted"));break;
+                    case "stream-cast":listener.cast(json.optBoolean("subtitles"));break;
                     case "downloads":listener.downloads(DownloadMetadata.fromTrustedPage(json.optJSONObject("movie")));break;
                 }
             }catch(Exception ignored){status="Ignored invalid website message";}
         });
         available=true;
         if(early())WebViewCompat.addDocumentStartJavaScript(web,script,origins);
+    }
+    // Only the state goes back to the page. Device names stay in Android's picker.
+    void castStatus(String device, boolean connecting) {
+        if (!NavigationPolicy.trusted(web.getUrl())) return;
+        int state = device == null ? 0 : connecting ? 1 : 2;
+        web.evaluateJavascript("window.__cinejoyCastStatus && window.__cinejoyCastStatus(" + state + ")", null);
+    }
+    void openStreamSubtitles(Runnable unavailable) {
+        if (!NavigationPolicy.trusted(web.getUrl())) return;
+        web.evaluateJavascript("window.__cinejoyStreamSubtitles && window.__cinejoyStreamSubtitles()",
+                result -> { if (!"true".equals(result)) unavailable.run(); });
     }
     void movieForDownload(String page, DownloadMetadata supplied, Consumer<DownloadMetadata> result) {
         if ((supplied != null && supplied.hasDetails()) || !NavigationPolicy.trusted(page)) {
@@ -91,6 +106,6 @@ final class SiteBridge {
         });
     }
     private boolean early(){return WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT);}
-    void disconnect(){web.removeCallbacks(checkMenu);status=available?"Waiting for website":"Update Android System WebView";}
+    void disconnect(){listener.streamingPlayer(false);web.removeCallbacks(checkMenu);status=available?"Waiting for website":"Update Android System WebView";}
     void install(String url){if(available&&NavigationPolicy.trusted(url))web.evaluateJavascript(script,null);}
 }

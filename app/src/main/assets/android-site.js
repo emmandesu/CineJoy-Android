@@ -49,6 +49,63 @@
       }
     });
   }
+  // Use the player's own action row so Cast fades and enters fullscreen with Back.
+  const castButtons=new WeakSet();
+  let streamMounted=false,castState=0,castRoot;
+  const streamSubs=root=>root?.querySelector('button[aria-label="Subtitles"]:not(:disabled),button[title="Subtitles"]:not(:disabled)');
+  window.__cinejoyStreamSubtitles=()=>{
+    if(!castRoot?.isConnected)return false;
+    const button=streamSubs(castRoot);
+    if(!button)return false;
+    button.click();
+    return true;
+  };
+  function paintCast(button){
+    const label=['Cast screen','Connecting to display','Casting screen'][castState];
+    if(!castButtons.has(button)||button.title===label)return;
+    button.title=label;
+    button.setAttribute('aria-label',label);
+    button.setAttribute('aria-pressed',String(castState!==0));
+    button.querySelector('rect')?.setAttribute('opacity',[0,.4,1][castState]);
+  }
+  window.__cinejoyCastStatus=state=>{
+    castState=state===2?2:state===1?1:0;
+    document.querySelectorAll('.player-root [data-emflo-cast]').forEach(paintCast);
+  };
+  function streamPresence(mounted){
+    if(mounted===streamMounted)return;
+    streamMounted=mounted;
+    if(!mounted){castRoot=null;castState=0;}
+    send({type:'stream-player',mounted});
+  }
+  function streamControls(){
+    let mounted=false;
+    for(const root of document.querySelectorAll('.player-root')){
+      if(!root.querySelector('video')){root.querySelector('[data-emflo-cast]')?.remove();continue;}
+      mounted=true;
+      const back=root.querySelector('button[aria-label="Back"],button[title="Back"],button .lucide-arrow-left')?.closest('button');
+      const row=back?.parentElement;
+      if(!row||row===root)continue;
+      const actions=row.lastElementChild;
+      const host=actions?.matches('div.flex.justify-end')?actions:row;
+      let button=root.querySelector('[data-emflo-cast]');
+      if(button && (!castButtons.has(button)||button.parentElement!==host)){button.remove();button=null;}
+      if(!button){
+        button=document.createElement('button');
+        button.type='button';
+        button.dataset.emfloCast='';
+        button.className=back.className;
+        button.style.cssText='width:48px;height:48px;flex:none;display:flex;align-items:center;justify-content:center;touch-action:manipulation';
+        button.innerHTML='<svg aria-hidden="true" width="27" height="27" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M2 8V5a1 1 0 0 1 1-1h18a1 1 0 0 1 1 1v14a1 1 0 0 1-1 1h-7M2 12a8 8 0 0 1 8 8M2 16a4 4 0 0 1 4 4M2 20h.01"/><rect x="13" y="7" width="6" height="10" rx="1" fill="currentColor" stroke="none"/></svg>';
+        for(const name of ['pointerdown','pointerup','touchstart','touchend','dblclick'])
+          button.addEventListener(name,event=>event.stopPropagation());
+        castButtons.add(button);
+        host.append(button);
+      }
+      paintCast(button);
+    }
+    streamPresence(mounted);
+  }
   const titleRoute=path=>/^\/(?:watch\/)?(?:movies?|tv|series)\/[^/]+/.test(path);
   const catalogKey=(type,id)=>(/^(?:movies?)$/.test(type)?'movie':'tv')+'/'+id;
   const movieKey=path=>{
@@ -179,6 +236,13 @@
     // Do not let a later Play/settings tap inherit a previous Download gesture.
     if(downloadUntil){downloadUntil=0;downloadMovie=undefined;send({type:'download-intent',active:false});}
     const button=event.target.closest('button,[role="button"]');
+    if(castButtons.has(button)){
+      event.preventDefault();
+      event.stopImmediatePropagation();
+      castRoot=button.closest('.player-root');
+      if(castRoot?.querySelector('video'))send({type:'stream-cast',subtitles:!!streamSubs(castRoot)});
+      return;
+    }
     // Recheck after the site's tap handler even if it reuses a cached sheet.
     if(button?.matches('[aria-label="You"],[aria-label="Settings"]'))queueMicrotask(watchMenus);
     const a=event.target.closest('a[href]');
@@ -364,7 +428,7 @@
       lastMenuTrigger=undefined;
       if(trigger?.isConnected)trigger.focus({preventScroll:true});
     });
-  function refresh(){refreshQueued=false;menuEntry();hidePip();footer();}
+  function refresh(){refreshQueued=false;menuEntry();hidePip();streamControls();footer();}
   function queueRefresh(){if(refreshQueued)return;refreshQueued=true;queueMicrotask(refresh);}
   function watchMenus(){
     // The site can replace body, reuse a hidden sheet or label it after mounting.
@@ -388,6 +452,7 @@
   window.addEventListener('pageshow',()=>{lastTheme=undefined;watchTheme();watchMenus();});
   window.addEventListener('pagehide',()=>{
     lastMenuTrigger=undefined;
+    streamPresence(false);
     menuObserver?.disconnect();themeObserver?.disconnect();
   });
   return true;

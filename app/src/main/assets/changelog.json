@@ -1,5 +1,12 @@
 [
   {
+    "preview": true,
+    "date": "2026-12-19",
+    "changes": [
+      ["New", "Cast from CineJoy’s streaming player", "Tap Cast in the upper-right corner to mirror movies and episodes on a compatible display. Keep the player open. Subtitles shown on your phone appear on the TV, and notifications may appear too."]
+    ]
+  },
+  {
     "version": "1.2.1",
     "build": 8,
     "date": "2026-12-19",

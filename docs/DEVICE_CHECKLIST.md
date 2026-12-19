@@ -1,3 +1,12 @@
+# Streaming player screen mirroring
+
+1. Stream a movie and a TV episode in CineJoy. Check for one Cast button opposite Back in portrait and fullscreen. The button should hide with the player controls and return after a tap, rotation or source change.
+2. Open Cast, cancel, and check that the same video and playback position remain. Connect a display. Check the active icon, video, audio and subtitles. Use **Cast → Subtitles** to switch tracks or turn captions off, then seek and hide controls.
+3. Open Android Cast settings on HyperOS. Return to the app and resume playback if paused. Disconnect from the picker or system controls. Check that the button resets. Leave the player, open another episode and verify the picker still works.
+4. Check that Cast stays out of previews and third-party frames. Confirm the Internal Player still has its own track selector.
+
+---
+
 # Internal Player screen mirroring
 
 1. Open a download with a long title. Check Cast at the upper right in portrait and landscape, including a phone with a cutout. Hide and lock the controls, then unlock and check that Cast returns.

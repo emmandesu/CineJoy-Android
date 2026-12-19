@@ -12,20 +12,20 @@ import android.widget.TextView;
 import android.widget.Toast;
 import java.util.function.Consumer;
 
-/** Android mirrors the screen. The local video URI never leaves the player. */
+/** Android mirrors either player without sending its media URL or file to a receiver. */
 final class PlayerScreenCast extends MediaRouter.SimpleCallback {
     private static final int VIDEO = MediaRouter.ROUTE_TYPE_LIVE_VIDEO;
     private final Activity activity;
-    private final InternalPlayerControls controls;
+    interface Status { void changed(String device, boolean connecting); }
+    private final Status status;
     private final MediaRouter router;
-    private final Consumer<Dialog> addSubtitles;
+    private Consumer<Dialog> addSubtitles;
     private Dialog picker;
     private boolean started;
 
-    PlayerScreenCast(Activity activity, InternalPlayerControls controls, Consumer<Dialog> addSubtitles) {
-        this.addSubtitles = addSubtitles;
+    PlayerScreenCast(Activity activity, Status status) {
         this.activity = activity;
-        this.controls = controls;
+        this.status = status;
         router = activity.getSystemService(MediaRouter.class);
     }
 
@@ -36,11 +36,14 @@ final class PlayerScreenCast extends MediaRouter.SimpleCallback {
 
     void stop() {
         started = false;
+        if (picker != null) picker.dismiss();
         picker = null;
+        addSubtitles = null;
         if (router != null) router.removeCallback(this);
     }
 
-    void show(Dialog dialog) {
+    void show(Dialog dialog, Consumer<Dialog> addSubtitles) {
+        this.addSubtitles = addSubtitles;
         picker = dialog;
         observe();
         dialog.show();
@@ -49,6 +52,7 @@ final class PlayerScreenCast extends MediaRouter.SimpleCallback {
     void dismissed(Dialog dialog) {
         if (picker != dialog) return;
         picker = null;
+        addSubtitles = null;
         observe();
     }
 
@@ -84,7 +88,7 @@ final class PlayerScreenCast extends MediaRouter.SimpleCallback {
     private void refresh() {
         RouteInfo active = selected();
         boolean connecting = active != null && active.isConnecting();
-        controls.castStatus(active == null ? null : active.getName().toString(), connecting);
+        status.changed(active == null ? null : active.getName().toString(), connecting);
         if (picker == null) return;
 
         LinearLayout content = GlassUi.content(picker);
@@ -112,7 +116,7 @@ final class PlayerScreenCast extends MediaRouter.SimpleCallback {
             message(content, "No displays found yet. Turn on screen mirroring on your TV or check Cast settings.");
         }
         action(content, "sliders", "Open Cast settings", this::settings);
-        addSubtitles.accept(picker);
+        if (addSubtitles != null) addSubtitles.accept(picker);
     }
 
     private void message(LinearLayout content, String text) {

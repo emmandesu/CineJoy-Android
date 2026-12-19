@@ -164,7 +164,7 @@ public final class InternalPlayerActivity extends Activity implements SiteTheme.
                     int edge = GlassUi.dp(this, 16);
                     subtitles.setPadding(edge, 0, edge, clearance);
                 });
-        screenCast = new PlayerScreenCast(this, controls, this::addCastSubtitles);
+        screenCast = new PlayerScreenCast(this, controls::castStatus);
         controls.previewSource(file);
         root.addView(controls, new FrameLayout.LayoutParams(-1, -1));
         if (state != null && state.getBoolean("controls-locked")) controls.setLocked(true);
@@ -321,7 +321,7 @@ public final class InternalPlayerActivity extends Activity implements SiteTheme.
     }
 
     private void showCast() {
-        screenCast.show(sheet("Cast screen"));
+        screenCast.show(sheet("Cast screen"), this::addCastSubtitles);
     }
 
     private void addCastSubtitles(Dialog dialog) {
