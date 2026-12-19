@@ -8,9 +8,14 @@ An unofficial Android app for CineJoy, made by EMFLO. Requires Android 8.0 or ne
 
 Install the APK for your device over your existing CineJoy 1.x app to keep your downloads and settings. Most recent Android phones use `arm64-v8a`.
 
-## What’s new in 1.2.0
+## What’s new in [1.2.1](../../releases/tag/v1.2.1)
 
-- The [changelog](../../releases/tag/v1.2.0) opens once after installation or an update. Read it offline anytime under **App tools → About → Changelog**.
+- Tap **Cast** in the upper-right corner of the Internal Player to mirror your screen on a compatible display. If your TV isn’t listed, tap **Open Cast settings**.
+- Choose **Cast → Subtitles** to show supported embedded captions on both screens.
+- Keep the player open while watching. To disconnect, tap **Cast → Stop casting** or use your phone’s Cast controls. Mirroring may show notifications and other apps on the TV.
+
+## Downloads and offline playback
+
 - Downloads opens automatically when CineJoy starts offline. Saved videos, artwork, descriptions, and playback progress remain available.
 - Tap a saved movie to slide up its details. Resume playback, read the synopsis, or check genres, year, and runtime when available. Older downloads can fill in missing details when opened online.
 - Search by title, filename, or episode. Sort by date added, title, size, or duration. Episodes with recognizable season and episode numbers appear together under their series.
@@ -28,10 +33,7 @@ Install the APK for your device over your existing CineJoy 1.x app to keep your 
 - Bundled website assets with updates and rollback
 - In-app APK updates from GitHub
 - App tools for sharing or reloading pages, checking connection details, and exporting logs
-
-## In testing
-
-In the Internal Player, tap **Cast** in the upper-right corner to mirror your screen on a compatible display. If your TV isn’t listed, tap **Open Cast settings**. Select a supported embedded track in **Cast → Subtitles** to show the same captions on both screens. Keep the player open while watching. To disconnect, tap **Cast → Stop casting** or use the phone’s Cast controls. Screen mirroring may show notifications and other apps on the TV.
+- Read the changelog offline under **App tools → About → Changelog**. It also opens once after installation or an update.
 
 ## Build from source
 

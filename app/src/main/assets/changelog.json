@@ -1,9 +1,11 @@
 [
   {
-    "preview": true,
+    "version": "1.2.1",
+    "build": 8,
     "date": "2026-12-19",
     "changes": [
-      ["New", "Mirror the Internal Player on a TV", "Tap Cast in the top-right corner to choose a display or open Android’s Cast settings. Choose Subtitles in the Cast menu to show supported captions on both screens. Mirroring can also show notifications."]
+      ["New", "Mirror the Internal Player on a TV", "Tap Cast in the upper-right corner to choose a compatible display or open Android’s Cast settings. Keep the player open while watching. Mirroring can also show notifications on the TV."],
+      ["New", "Choose subtitles while casting", "Open Cast → Subtitles and select a supported embedded track to show captions on both screens."]
     ]
   },
   {
