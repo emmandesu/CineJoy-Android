@@ -35,6 +35,7 @@ final class InternalPlayerControls extends FrameLayout {
     private final SeekBar brightness;
     private final FrameLayout lockButton;
     private final FrameLayout fullscreen;
+    private final FrameLayout cast;
     private final LinearLayout footer, middle;
     private final TextView skipFeedback;
     private final TextView bufferStatus;
@@ -59,7 +60,7 @@ final class InternalPlayerControls extends FrameLayout {
     private boolean wasPlaying;
 
     InternalPlayerControls(Context context, String title, Runnable back, Runnable toggleFullscreen,
-                          Runnable subtitles, Runnable videoFit, Runnable settings,
+                          Runnable subtitles, Runnable videoFit, Runnable settings, Runnable castScreen,
                           int initialBrightness, IntConsumer changeBrightness,
                           IntConsumer captionClearance) {
         super(context);
@@ -112,6 +113,9 @@ final class InternalPlayerControls extends FrameLayout {
         name.setMaxLines(1);
         name.setEllipsize(TextUtils.TruncateAt.END);
         header.addView(name, new LinearLayout.LayoutParams(0, -2, 1));
+        cast = tool("cast", "Cast screen", castScreen);
+        roundButton(cast, false, 5);
+        header.addView(cast);
         overlay.addView(header, new LayoutParams(-1, -2, Gravity.TOP));
 
         middle = GlassUi.row(context);
@@ -439,6 +443,20 @@ final class InternalPlayerControls extends FrameLayout {
                 lockButton.setVisibility(INVISIBLE);
             }
         }
+    }
+
+    void castStatus(String device, boolean connecting) {
+        String description = device == null ? "Cast screen"
+                : (connecting ? "Connecting to " : "Casting to ") + device;
+        if (description.contentEquals(cast.getContentDescription())) return;
+        boolean active = device != null;
+        cast.setSelected(active);
+        cast.setContentDescription(description);
+        cast.setTooltipText(description);
+        cast.removeAllViews();
+        cast.addView(GlassUi.icon(getContext(), active && !connecting ? "cast-on" : "cast",
+                active ? theme.highlight(GlassUi.GREEN) : GlassUi.WHITE),
+                new LayoutParams(dp(22), dp(22), Gravity.CENTER));
     }
 
     void fullscreen(boolean enabled) {

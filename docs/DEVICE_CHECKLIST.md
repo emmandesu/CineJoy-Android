@@ -1,3 +1,13 @@
+# Internal Player screen mirroring
+
+1. Open a download with a long title. Check Cast at the upper right in portrait and landscape, including a phone with a cutout. Hide and lock the controls, then unlock and check that Cast returns.
+2. Open Cast with a compatible TV available. Check that audio-only accessories are excluded. Select the TV and confirm that video, sound and enabled captions reach the display. Select a subtitle track in the Cast menu and switch languages during playback. Verify text and bitmap captions with the controls hidden, after seeking, and after visiting Cast settings. Turn subtitles off and verify both screens clear.
+3. Tap Cast again to disconnect. Confirm the icon resets and playback remains on the phone. Repeat with the TV disconnecting during playback.
+4. On HyperOS, test **Open Cast settings** and the Cast tile in Control Center. Return to CineJoy after connecting or cancelling and verify position, play or pause state, and fullscreen orientation.
+5. Test with no receiver and with Wi-Fi off. The chooser must close cleanly. A system mirroring session can continue after leaving the app, so check the system Cast control before switching to private content.
+
+---
+
 # Changelog on Android 16
 
 1. Install on a clean test profile. After the loading screen, confirm that Changelog opens once and remains readable after 20 seconds. Verify the date, build, and New, Improve, and Fix labels.

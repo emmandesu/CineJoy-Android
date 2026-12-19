@@ -387,6 +387,16 @@ final class GlassUi {
                 case "pause-solid":p.setStyle(Paint.Style.FILL);c.drawRoundRect(6,3,10,21,1,1,p);c.drawRoundRect(14,3,18,21,1,1,p);p.setStyle(Paint.Style.STROKE);break;
                 case "skip-back":drawSkip(c,false);break;
                 case "skip-forward":drawSkip(c,true);break;
+                case "cast":
+                case "cast-on":
+                    path(c,2,8,2,4,22,4,22,20,14,20);
+                    c.drawArc(-7,11,11,29,270,90,false,p);
+                    c.drawArc(-3,15,7,25,270,90,false,p);
+                    p.setStyle(Paint.Style.FILL);
+                    c.drawCircle(2.5f,19.5f,1.4f,p);
+                    if ("cast-on".equals(name)) path(c,5,7,19,7,19,17,14,17,13,14,10,10,5,8);
+                    p.setStyle(Paint.Style.STROKE);
+                    break;
                 case "video-fit":
                     c.drawRoundRect(3,5,21,19,2,2,p);
                     path(c,6.5f,12,6.5f,8.5f,10,8.5f);

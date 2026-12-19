@@ -29,6 +29,10 @@ Install the APK for your device over your existing CineJoy 1.x app to keep your 
 - In-app APK updates from GitHub
 - App tools for sharing or reloading pages, checking connection details, and exporting logs
 
+## In testing
+
+In the Internal Player, tap **Cast** in the upper-right corner to mirror your screen on a compatible display. If your TV isn’t listed, tap **Open Cast settings**. Select a supported embedded track in **Cast → Subtitles** to show the same captions on both screens. Keep the player open while watching. To disconnect, tap **Cast → Stop casting** or use the phone’s Cast controls. Screen mirroring may show notifications and other apps on the TV.
+
 ## Build from source
 
 Install JDK 17, Python 3, Rust via rustup, and Android SDK 36 with Build Tools 35.0.0 and NDK 29.0.14206865. Set `ANDROID_HOME` to your SDK directory.

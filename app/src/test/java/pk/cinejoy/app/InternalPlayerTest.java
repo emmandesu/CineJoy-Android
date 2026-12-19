@@ -5,7 +5,10 @@ import android.app.Dialog;
 import android.content.Context;
 import android.content.Intent;
 import android.content.pm.ActivityInfo;
+import android.graphics.Bitmap;
+import android.graphics.Canvas;
 import android.graphics.drawable.GradientDrawable;
+import android.media.MediaRouter;
 import android.net.Uri;
 import android.os.Bundle;
 import android.os.Looper;
@@ -18,7 +21,15 @@ import android.widget.SeekBar;
 import android.widget.TextView;
 import android.view.accessibility.AccessibilityNodeInfo;
 import androidx.annotation.OptIn;
+import androidx.media3.common.C;
+import androidx.media3.common.Format;
+import androidx.media3.common.MimeTypes;
 import androidx.media3.common.Player;
+import androidx.media3.common.TrackGroup;
+import androidx.media3.common.TrackSelectionParameters;
+import androidx.media3.common.Tracks;
+import androidx.media3.common.text.Cue;
+import androidx.media3.common.text.CueGroup;
 import androidx.media3.common.util.UnstableApi;
 import androidx.media3.exoplayer.ExoPlayer;
 import androidx.media3.exoplayer.SeekParameters;
@@ -35,6 +46,7 @@ import org.robolectric.RuntimeEnvironment;
 import org.robolectric.Shadows;
 import org.robolectric.android.controller.ActivityController;
 import org.robolectric.annotation.Config;
+import org.robolectric.annotation.GraphicsMode;
 import org.robolectric.shadows.ShadowDialog;
 import org.robolectric.util.ReflectionHelpers;
 import static org.junit.Assert.*;
@@ -102,6 +114,166 @@ public final class InternalPlayerTest {
             assertSame(fullscreen, button(root, "Fullscreen"));
             assertFalse(activity.isFinishing());
         }
+    }
+
+    @Test public void castButtonStaysAtTopRightAndRespectsLock() {
+        try (ActivityController<InternalPlayerActivity> controller = castPlayer()) {
+            View root = controller.get().findViewById(android.R.id.content);
+            View cast = button(root, "Cast screen");
+            View back = button(root, "Back to downloads");
+            for (int[] size : new int[][]{{320, 640}, {820, 390}}) {
+                int width = GlassUi.dp(controller.get(), size[0]);
+                layout(root, width, GlassUi.dp(controller.get(), size[1]));
+                int[] start = new int[2], end = new int[2];
+                back.getLocationInWindow(start);
+                cast.getLocationInWindow(end);
+                assertEquals(start[1], end[1]);
+                assertEquals(start[0], width - end[0] - cast.getWidth());
+                assertEquals(GlassUi.dp(controller.get(), 48), cast.getWidth());
+                assertTrue(end[0] > width / 2);
+            }
+            button(root, "Lock controls").performClick();
+            assertFalse(cast.isShown());
+            button(root, "Unlock controls").performClick();
+            assertTrue(cast.isShown());
+            button(root, "Hide playback controls").performClick();
+            assertFalse(cast.isShown());
+        }
+    }
+
+    @Test public void castSettingsDoesNotShareFileOrChangeFullscreen() {
+        try (ActivityController<InternalPlayerActivity> controller = castPlayer()) {
+            InternalPlayerActivity activity = controller.get();
+            View root = activity.findViewById(android.R.id.content);
+            button(root, "Fullscreen").performClick();
+            View cast = button(root, "Cast screen");
+            cast.performClick();
+            Dialog picker = ShadowDialog.getLatestDialog();
+            assertTrue(picker.isShowing());
+            assertFalse(cast.isShown());
+            button(GlassUi.content(picker), "Open Cast settings").performClick();
+            Intent intent = Shadows.shadowOf(activity).getNextStartedActivity();
+            assertEquals(Settings.ACTION_CAST_SETTINGS, intent.getAction());
+            assertNull(intent.getData());
+            assertNull(intent.getClipData());
+            assertNull(intent.getExtras());
+            advanceBy(1);
+            assertFalse(picker.isShowing());
+            assertTrue(button(root, "Cast screen").isShown());
+            assertEquals(ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE, activity.getRequestedOrientation());
+        }
+    }
+
+    @Test public void castPickerTracksLiveVideoOnlyAndCanDisconnect() {
+        try (ActivityController<InternalPlayerActivity> controller = castPlayer()) {
+            InternalPlayerActivity activity = controller.get();
+            View root = activity.findViewById(android.R.id.content);
+            PlayerScreenCast casting = ReflectionHelpers.getField(activity, "screenCast");
+            MediaRouter router = activity.getSystemService(MediaRouter.class);
+            MediaRouter.RouteCategory category = router.createRouteCategory("Test", false);
+            MediaRouter.UserRouteInfo tv = router.createUserRoute(category);
+            tv.setName("Living room TV");
+            // Robolectric has no wireless display. Model a live video route on its framework router.
+            ReflectionHelpers.setField(tv, "mSupportedTypes", MediaRouter.ROUTE_TYPE_LIVE_VIDEO);
+            MediaRouter.UserRouteInfo audio = router.createUserRoute(category);
+            audio.setName("Speaker");
+            ReflectionHelpers.setField(audio, "mSupportedTypes", MediaRouter.ROUTE_TYPE_LIVE_AUDIO);
+            casting.start();
+            try {
+                View cast = button(root, "Cast screen");
+                cast.performClick();
+                View content = GlassUi.content(ShadowDialog.getLatestDialog());
+                router.addUserRoute(audio);
+                router.addUserRoute(tv);
+                assertTrue(buttons(content, "Speaker").isEmpty());
+                assertTrue(button(content, "Living room TV").performClick());
+                advanceBy(1);
+                assertSame(tv, router.getSelectedRoute(MediaRouter.ROUTE_TYPE_LIVE_VIDEO));
+                assertSame(cast, button(root, "Casting to Living room TV"));
+                assertTrue(cast.isSelected());
+                cast.performClick();
+                button(GlassUi.content(ShadowDialog.getLatestDialog()), "Stop casting").performClick();
+                advanceBy(1);
+                assertSame(router.getDefaultRoute(), router.getSelectedRoute(MediaRouter.ROUTE_TYPE_LIVE_VIDEO));
+                assertSame(cast, button(root, "Cast screen"));
+                assertFalse(cast.isSelected());
+                cast.performClick();
+                Dialog picker = ShadowDialog.getLatestDialog();
+                router.removeUserRoute(tv);
+                assertTrue(buttons(GlassUi.content(picker), "Living room TV").isEmpty());
+                picker.dismiss();
+                advanceBy(1);
+            } finally {
+                casting.stop();
+                router.clearUserRoutes();
+            }
+        }
+    }
+
+    @Test @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    public void castKeepsSelectedTrackAndRendersTextAndBitmapCuesWithControlsHidden() {
+        try (ActivityController<InternalPlayerActivity> controller = castPlayer()) {
+            InternalPlayerActivity activity = controller.get();
+            View root = activity.findViewById(android.R.id.content);
+            Media3InternalPlayer player = ReflectionHelpers.getField(activity, "player");
+            SubtitleView captions = ReflectionHelpers.getField(activity, "subtitles");
+            FakeEngine fake = new FakeEngine();
+            fake.subtitles = new TrackGroup(new Format.Builder()
+                    .setSampleMimeType(MimeTypes.APPLICATION_SUBRIP).setLabel("English").build());
+            fake.connect(player);
+            View cast = button(root, "Cast screen");
+            cast.performClick();
+            button(GlassUi.content(ShadowDialog.getLatestDialog()), "Subtitles, Off").performClick();
+            button(GlassUi.content(ShadowDialog.getLatestDialog()), "English · SRT").performClick();
+            advanceBy(1);
+            Dialog picker = ShadowDialog.getLatestDialog();
+            assertTrue(picker.isShowing());
+            assertTrue(button(GlassUi.content(picker), "Subtitles, English · SRT").isShown());
+            assertTrue(fake.selection.overrides.containsKey(fake.subtitles));
+            assertFalse(fake.selection.disabledTrackTypes.contains(C.TRACK_TYPE_TEXT));
+            Bundle saved = player.trackSelection();
+            button(GlassUi.content(picker), "Open Cast settings").performClick();
+            advanceBy(1);
+            player.close();
+            player.restoreTrackSelection(saved);
+            assertTrue(TrackSelectionParameters.fromBundle(player.trackSelection()).overrides.containsKey(fake.subtitles));
+            fake.connect(player);
+
+            InternalPlayerControls controls = ReflectionHelpers.getField(activity, "controls");
+            controls.castStatus("Living room TV", false);
+            button(root, "Hide playback controls").performClick();
+            assertTrue(captions.isShown());
+            assertFalse(cast.isShown());
+            layout(root, 800, 450);
+            Bitmap blank = drawLayer(captions);
+            player.onCues(new CueGroup(java.util.Collections.singletonList(
+                    new Cue.Builder().setText("The train is here.").build()), 0));
+            assertFalse(blank.sameAs(drawLayer(captions)));
+            Bitmap image = Bitmap.createBitmap(96, 16, Bitmap.Config.ARGB_8888);
+            image.eraseColor(0xffffffff);
+            Cue bitmapCue = new Cue.Builder().setBitmap(image).setPosition(.5f)
+                    .setPositionAnchor(Cue.ANCHOR_TYPE_MIDDLE).setLine(.8f, Cue.LINE_TYPE_FRACTION)
+                    .setLineAnchor(Cue.ANCHOR_TYPE_END).setSize(.4f).build();
+            player.onCues(new CueGroup(java.util.Collections.singletonList(bitmapCue), 1_000_000));
+            assertFalse(blank.sameAs(drawLayer(captions)));
+            player.selectTrack(C.TRACK_TYPE_TEXT, null);
+            assertTrue(fake.selection.disabledTrackTypes.contains(C.TRACK_TYPE_TEXT));
+            assertTrue(blank.sameAs(drawLayer(captions)));
+            player.close();
+        }
+    }
+
+    private static Bitmap drawLayer(View layer) {
+        Bitmap frame = Bitmap.createBitmap(layer.getWidth(), layer.getHeight(), Bitmap.Config.ARGB_8888);
+        layer.draw(new Canvas(frame));
+        return frame;
+    }
+
+    private static ActivityController<InternalPlayerActivity> castPlayer() {
+        Intent intent = new Intent(RuntimeEnvironment.getApplication(), InternalPlayerActivity.class)
+                .setData(Uri.parse("content://test/downloads/movie.mkv"))
+                .putExtra("title", "A long movie title that would otherwise overlap the Cast button");
+        return Robolectric.buildActivity(InternalPlayerActivity.class, intent).create().visible();
     }
 
     @Test public void cropFillsWhileStretchUsesTheExactViewport() {
@@ -233,7 +405,7 @@ public final class InternalPlayerTest {
         try (ActivityController<Activity> controller = Robolectric.buildActivity(Activity.class).setup()) {
             Activity activity = controller.get();
             InternalPlayerControls controls = new InternalPlayerControls(activity, "Local test",
-                    () -> {}, () -> {}, () -> {}, () -> {}, () -> {}, 60, percent -> {}, margin -> {});
+                    () -> {}, () -> {}, () -> {}, () -> {}, () -> {}, () -> {}, 60, percent -> {}, margin -> {});
             FakeEngine engine = new FakeEngine();
             Media3InternalPlayer player = engine.attach(new InternalVideoView(activity));
             activity.setContentView(controls);
@@ -310,9 +482,17 @@ public final class InternalPlayerTest {
         int seeks;
         int prepares;
         SeekParameters seekParameters;
+        TrackGroup subtitles;
+        TrackSelectionParameters selection = new TrackSelectionParameters.Builder()
+                .setTrackTypeDisabled(C.TRACK_TYPE_TEXT, true).build();
 
         Media3InternalPlayer attach(InternalVideoView view) {
             Media3InternalPlayer player = new Media3InternalPlayer(view, () -> {}, () -> {}, cues -> {});
+            connect(player);
+            return player;
+        }
+
+        void connect(Media3InternalPlayer player) {
             ExoPlayer engine = (ExoPlayer) Proxy.newProxyInstance(ExoPlayer.class.getClassLoader(),
                     new Class<?>[]{ExoPlayer.class}, (proxy, method, args) -> {
                         switch (method.getName()) {
@@ -328,14 +508,21 @@ public final class InternalPlayerTest {
                             case "prepare": prepares++; return null;
                             case "removeListener":
                             case "stop":
-                            case "release":
-                            case "getTrackSelectionParameters": return null;
+                            case "release": return null;
+                            case "getTrackSelectionParameters": return selection;
+                            case "setTrackSelectionParameters":
+                                selection = (TrackSelectionParameters) args[0];
+                                return null;
+                            case "getCurrentTracks":
+                                if (subtitles == null) return Tracks.EMPTY;
+                                return new Tracks(java.util.Collections.singletonList(new Tracks.Group(
+                                        subtitles, false, new int[]{C.FORMAT_HANDLED},
+                                        new boolean[]{selection.overrides.containsKey(subtitles)})));
                             default: throw new AssertionError(method.getName());
                         }
                     });
             ReflectionHelpers.setField(player, "engine", engine);
             ReflectionHelpers.setField(player, "file", Uri.parse("content://test/downloads/movie.mkv"));
-            return player;
         }
     }
 
