@@ -8,11 +8,13 @@ An unofficial Android app for CineJoy, made by EMFLO. Requires Android 8.0 or ne
 
 Install the APK for your device over your existing CineJoy 1.x app to keep your downloads and settings. Most recent Android phones use `arm64-v8a`.
 
-## What’s new in [1.2.1](../../releases/tag/v1.2.1)
+## What’s new in [1.2.2](../../releases/tag/v1.2.2)
 
-- Tap **Cast** in the upper-right corner of the Internal Player to mirror your screen on a compatible display. If your TV isn’t listed, tap **Open Cast settings**.
-- Choose **Cast → Subtitles** to show supported embedded captions on both screens.
-- Keep the player open while watching. To disconnect, tap **Cast → Stop casting** or use your phone’s Cast controls. Mirroring may show notifications and other apps on the TV.
+- **Cast directly from either player.** Connect your phone and TV to the same Wi-Fi network. Stop any existing mirroring, then tap **Cast** in the upper-right corner and select your TV under **Google Cast**.
+- **Control playback on your phone.** Play, pause or skip 10 seconds in either direction. Close the Cast panel to return to the same position on your phone.
+- **Choose streaming subtitles before connecting.** Keep CineJoy open when your phone is serving a download or a text track.
+
+Direct playback requires Google Play services and a Google Cast receiver. The TV must support the file format and be able to open the stream without browser credentials. For browser-only streams, embedded subtitles or Miracast-only displays, use **Mirror to** or **Screen mirroring settings**. Mirroring can lag and show notifications.
 
 ## Downloads and offline playback
 
@@ -34,12 +36,6 @@ Install the APK for your device over your existing CineJoy 1.x app to keep your 
 - In-app APK updates from GitHub
 - App tools for sharing or reloading pages, checking connection details, and exporting logs
 - Read the changelog offline under **App tools → About → Changelog**. It also opens once after installation or an update.
-
-## In testing
-
-Both players now offer **Google Cast** in the upper-right Cast menu. On the same Wi-Fi network, stop any existing screen mirroring, choose subtitles for a stream if available, then tap **Cast** and select your TV under **Google Cast**. The TV plays the media. Your phone controls playback and serves the selected download or text track while connected. Close the Cast panel to stop and return to the same position on your phone.
-
-Direct playback requires Google Play services and a Google Cast receiver. The TV needs to support the file format or be able to open the stream without browser credentials. Some sources only work inside the web player. For those, embedded subtitles, or a Miracast-only display, **Mirror to** and **Screen mirroring settings** remain available. Mirroring can lag and show notifications.
 
 ## Build from source
 

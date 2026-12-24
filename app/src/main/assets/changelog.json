@@ -1,10 +1,12 @@
 [
   {
-    "preview": true,
+    "version": "1.2.2",
+    "build": 9,
     "date": "2026-12-24",
     "changes": [
-      ["New", "Play videos directly on Google Cast TVs", "Choose your TV under Google Cast in either player. The TV plays compatible streams and downloads while your phone controls playback. Select streaming subtitles before connecting."],
-      ["Improve", "Screen mirroring is a separate option", "Use mirroring for unsupported sources, embedded subtitles or displays without Google Cast. Mirroring can show phone notifications."]
+      ["New", "Cast streams and downloads directly to your TV", "Tap Cast in the upper-right corner of either player and choose your TV under Google Cast. The TV plays compatible videos while your phone controls playback."],
+      ["New", "Control playback and subtitles from your phone", "Pause, play or skip 10 seconds in either direction. Choose supported streaming subtitles before connecting. Close the Cast panel to return to your phone at the TV’s playback position."],
+      ["Improve", "Choose screen mirroring separately", "Direct playback avoids the delay from mirroring your phone’s display. Use Mirror to for unsupported sources, embedded subtitles or Miracast-only displays. Mirroring can show notifications."]
     ]
   },
   {
