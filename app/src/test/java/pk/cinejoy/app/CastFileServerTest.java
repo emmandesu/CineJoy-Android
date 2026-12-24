@@ -45,8 +45,29 @@ public class CastFileServerTest {
             assertTrue(track.contains("text/vtt"));
             assertTrue(track.endsWith("WEBVTT\n\n"));
         }
-        try { request(url, "GET", ""); fail("Server still open"); }
-        catch (ConnectException expected) { }
+        // A connect racing the kernel's listener shutdown can get EOF or a
+        // reset instead of connection refused. No HTTP response may be sent.
+        try { assertEquals("", request(url, "GET", "")); }
+        catch (SocketException disconnected) { }
+    }
+
+    @Test public void stopClosesAnExistingReceiverConnection() throws Exception {
+        try (CastFileServer server = new CastFileServer(InetAddress.getByName("127.0.0.1"), null,
+                0, null, new byte[]{42})) {
+            URI url = new URI(server.subtitles());
+            try (Socket client = new Socket(url.getHost(), url.getPort())) {
+                client.setSoTimeout(3000);
+                // Hold a request open while another one confirms that the listener is active.
+                client.getOutputStream().write(("GET " + url.getPath() + " HTTP/1.1\r\n")
+                        .getBytes(StandardCharsets.US_ASCII));
+                assertTrue(request(server.subtitles(), "GET", "").endsWith("*"));
+                server.close();
+                try {
+                    client.getOutputStream().write("\r\n".getBytes(StandardCharsets.US_ASCII));
+                    assertEquals(-1, client.getInputStream().read());
+                } catch (SocketException disconnected) { }
+            }
+        }
     }
 
     @Test public void captionOnlySessionCannotServeAMovie() throws Exception {

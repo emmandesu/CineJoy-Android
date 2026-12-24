@@ -53,11 +53,15 @@ final class CastFileServer implements Closeable {
         try {
             while (!socket.isClosed()) {
                 Socket client = socket.accept();
-                if (!receiver.equals(client.getInetAddress()) || clients.size() >= 4) {
-                    client.close();
-                    continue;
+                // An accept can complete while close() is retiring the listener.
+                // Register under the same lock so no connection escapes shutdown.
+                synchronized (this) {
+                    if (socket.isClosed() || !receiver.equals(client.getInetAddress()) || clients.size() >= 4) {
+                        client.close();
+                        continue;
+                    }
+                    clients.add(client);
                 }
-                clients.add(client);
                 workers.execute(() -> {
                     try (Socket connection = client) {
                         connection.setSoTimeout(6000);
@@ -150,7 +154,7 @@ final class CastFileServer implements Closeable {
                 + extra + "Content-Length: " + length + "\r\n\r\n").getBytes(StandardCharsets.US_ASCII));
     }
 
-    @Override public void close() {
+    @Override public synchronized void close() {
         try { socket.close(); } catch (IOException ignored) {}
         for (Socket client : clients) try { client.close(); } catch (IOException ignored) {}
         workers.shutdownNow();
