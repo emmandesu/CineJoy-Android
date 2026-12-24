@@ -119,7 +119,7 @@ public final class InternalPlayerTest {
     @Test public void castButtonStaysAtTopRightAndRespectsLock() {
         try (ActivityController<InternalPlayerActivity> controller = castPlayer()) {
             View root = controller.get().findViewById(android.R.id.content);
-            View cast = button(root, "Cast screen");
+            View cast = button(root, "Cast video");
             View back = button(root, "Back to downloads");
             for (int[] size : new int[][]{{320, 640}, {820, 390}}) {
                 int width = GlassUi.dp(controller.get(), size[0]);
@@ -146,12 +146,12 @@ public final class InternalPlayerTest {
             InternalPlayerActivity activity = controller.get();
             View root = activity.findViewById(android.R.id.content);
             button(root, "Fullscreen").performClick();
-            View cast = button(root, "Cast screen");
+            View cast = button(root, "Cast video");
             cast.performClick();
             Dialog picker = ShadowDialog.getLatestDialog();
             assertTrue(picker.isShowing());
             assertFalse(cast.isShown());
-            button(GlassUi.content(picker), "Open Cast settings").performClick();
+            button(GlassUi.content(picker), "Screen mirroring settings").performClick();
             Intent intent = Shadows.shadowOf(activity).getNextStartedActivity();
             assertEquals(Settings.ACTION_CAST_SETTINGS, intent.getAction());
             assertNull(intent.getData());
@@ -159,8 +159,29 @@ public final class InternalPlayerTest {
             assertNull(intent.getExtras());
             advanceBy(1);
             assertFalse(picker.isShowing());
-            assertTrue(button(root, "Cast screen").isShown());
+            assertTrue(button(root, "Cast video").isShown());
             assertEquals(ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE, activity.getRequestedOrientation());
+        }
+    }
+
+    @Test public void directCastLoadsStreamPositionAndActiveSubtitleWithoutMirroring() throws Exception {
+        String stream = "https://video.example/title.m3u8?expires=100";
+        JSONObject input = new JSONObject().put("url", stream).put("position", 123000)
+                .put("title", "Movie").put("selected", true).put("vtt", "WEBVTT\n\n");
+        CastItem item = CastItem.stream(input.toString());
+        assertNotNull(item);
+        String captions = "http://192.168.10.2:1234/session/subtitles.vtt";
+        com.google.android.gms.cast.MediaLoadRequestData request = DirectCast.request(item, stream, captions);
+        assertEquals(stream, request.getMediaInfo().getContentUrl());
+        assertEquals("application/x-mpegURL", request.getMediaInfo().getContentType());
+        assertEquals(123000L, request.getCurrentTime());
+        assertEquals(Boolean.TRUE, request.getAutoplay());
+        assertArrayEquals(new long[]{1}, request.getActiveTrackIds());
+        assertEquals(captions, request.getMediaInfo().getMediaTracks().get(0).getContentId());
+        assertEquals("text/vtt", request.getMediaInfo().getMediaTracks().get(0).getContentType());
+        for (String url : new String[]{"blob:https://cinejoy.pk/id", "content://files/private",
+                "file:///private", "https://user:pw@video.example/a", "http://video.example/b"}) {
+            assertNull(CastItem.stream(input.put("url", url).toString()));
         }
     }
 
@@ -171,13 +192,13 @@ public final class InternalPlayerTest {
             PlayerScreenCast casting = new PlayerScreenCast(activity,
                     (device, connecting) -> states.add(device));
             casting.start();
-            Dialog web = GlassUi.sheet(activity, "Cast screen", null);
+            Dialog web = GlassUi.sheet(activity, "Cast video", null);
             web.setOnDismissListener(ignored -> casting.dismissed(web));
             casting.show(web, sheet -> GlassUi.content(sheet).addView(
                     GlassUi.menuItem(activity, "subtitles", "Subtitles", false, sheet::dismiss)));
             assertTrue(web.isShowing());
             assertNotNull(button(GlassUi.content(web), "Subtitles"));
-            assertNotNull(button(GlassUi.content(web), "Open Cast settings"));
+            assertNotNull(button(GlassUi.content(web), "Screen mirroring settings"));
             assertFalse(states.isEmpty());
             casting.stop();
             advanceBy(1);
@@ -185,7 +206,7 @@ public final class InternalPlayerTest {
             assertNull(ReflectionHelpers.getField(casting, "picker"));
             // A different stream may not have a subtitle control.
             casting.start();
-            Dialog next = GlassUi.sheet(activity, "Cast screen", null);
+            Dialog next = GlassUi.sheet(activity, "Cast video", null);
             casting.show(next, null);
             assertTrue(buttons(GlassUi.content(next), "Subtitles").isEmpty());
             casting.stop();
@@ -208,13 +229,13 @@ public final class InternalPlayerTest {
             ReflectionHelpers.setField(audio, "mSupportedTypes", MediaRouter.ROUTE_TYPE_LIVE_AUDIO);
             casting.start();
             try {
-                View cast = button(root, "Cast screen");
+                View cast = button(root, "Cast video");
                 cast.performClick();
                 View content = GlassUi.content(ShadowDialog.getLatestDialog());
                 router.addUserRoute(audio);
                 router.addUserRoute(tv);
                 assertTrue(buttons(content, "Speaker").isEmpty());
-                assertTrue(button(content, "Living room TV").performClick());
+                assertTrue(button(content, "Mirror to Living room TV").performClick());
                 advanceBy(1);
                 assertSame(tv, router.getSelectedRoute(MediaRouter.ROUTE_TYPE_LIVE_VIDEO));
                 assertSame(cast, button(root, "Casting to Living room TV"));
@@ -223,12 +244,12 @@ public final class InternalPlayerTest {
                 button(GlassUi.content(ShadowDialog.getLatestDialog()), "Stop casting").performClick();
                 advanceBy(1);
                 assertSame(router.getDefaultRoute(), router.getSelectedRoute(MediaRouter.ROUTE_TYPE_LIVE_VIDEO));
-                assertSame(cast, button(root, "Cast screen"));
+                assertSame(cast, button(root, "Cast video"));
                 assertFalse(cast.isSelected());
                 cast.performClick();
                 Dialog picker = ShadowDialog.getLatestDialog();
                 router.removeUserRoute(tv);
-                assertTrue(buttons(GlassUi.content(picker), "Living room TV").isEmpty());
+                assertTrue(buttons(GlassUi.content(picker), "Mirror to Living room TV").isEmpty());
                 picker.dismiss();
                 advanceBy(1);
             } finally {
@@ -249,7 +270,7 @@ public final class InternalPlayerTest {
             fake.subtitles = new TrackGroup(new Format.Builder()
                     .setSampleMimeType(MimeTypes.APPLICATION_SUBRIP).setLabel("English").build());
             fake.connect(player);
-            View cast = button(root, "Cast screen");
+            View cast = button(root, "Cast video");
             cast.performClick();
             button(GlassUi.content(ShadowDialog.getLatestDialog()), "Subtitles, Off").performClick();
             button(GlassUi.content(ShadowDialog.getLatestDialog()), "English · SRT").performClick();
@@ -260,7 +281,7 @@ public final class InternalPlayerTest {
             assertTrue(fake.selection.overrides.containsKey(fake.subtitles));
             assertFalse(fake.selection.disabledTrackTypes.contains(C.TRACK_TYPE_TEXT));
             Bundle saved = player.trackSelection();
-            button(GlassUi.content(picker), "Open Cast settings").performClick();
+            button(GlassUi.content(picker), "Screen mirroring settings").performClick();
             advanceBy(1);
             player.close();
             player.restoreTrackSelection(saved);

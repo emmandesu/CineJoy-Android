@@ -1,3 +1,12 @@
+# Direct Google Cast
+
+1. Stop system mirroring. Connect a phone with Play services and a Google Cast TV to the same Wi-Fi. Choose a compatible HTTPS movie, turn on text captions, then select the TV under **Google Cast**. Confirm the TV displays only the movie while the phone shows the remote. Check lip sync, buffering, captions and seeking in both directions.
+2. Play a downloaded H.264/AAC MP4 in the Internal Player. Start partway through, cast, seek and pause. Close the panel. Check that the TV stops and the phone is paused at the TV position. Repeat with an episode.
+3. Try a stream available only in the browser, cancel a pending connection and disconnect Wi-Fi during playback. Verify the phone remains usable and the app never switches to mirroring automatically.
+4. Check a phone without Play services, an unsupported codec and a Miracast-only display. Confirm that mirroring is clearly labeled. Use **Mirror to** or **Screen mirroring settings** for the following checks.
+
+---
+
 # Streaming player screen mirroring
 
 1. Stream a movie and a TV episode in CineJoy. Check for one Cast button opposite Back in portrait and fullscreen. The button should hide with the player controls and return after a tap, rotation or source change.
@@ -12,7 +21,7 @@
 1. Open a download with a long title. Check Cast at the upper right in portrait and landscape, including a phone with a cutout. Hide and lock the controls, then unlock and check that Cast returns.
 2. Open Cast with a compatible TV available. Check that audio-only accessories are excluded. Select the TV and confirm that video, sound and enabled captions reach the display. Select a subtitle track in the Cast menu and switch languages during playback. Verify text and bitmap captions with the controls hidden, after seeking, and after visiting Cast settings. Turn subtitles off and verify both screens clear.
 3. Tap Cast again to disconnect. Confirm the icon resets and playback remains on the phone. Repeat with the TV disconnecting during playback.
-4. On HyperOS, test **Open Cast settings** and the Cast tile in Control Center. Return to CineJoy after connecting or cancelling and verify position, play or pause state, and fullscreen orientation.
+4. On HyperOS, test **Screen mirroring settings** and the Cast tile in Control Center. Return to CineJoy after connecting or cancelling and verify position, play or pause state, and fullscreen orientation.
 5. Test with no receiver and with Wi-Fi off. The chooser must close cleanly. A system mirroring session can continue after leaving the app, so check the system Cast control before switching to private content.
 
 ---

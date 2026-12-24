@@ -12,7 +12,7 @@ import android.widget.TextView;
 import android.widget.Toast;
 import java.util.function.Consumer;
 
-/** Android mirrors either player without sending its media URL or file to a receiver. */
+/** Direct media playback first, Android display mirroring as an explicit fallback. */
 final class PlayerScreenCast extends MediaRouter.SimpleCallback {
     private static final int VIDEO = MediaRouter.ROUTE_TYPE_LIVE_VIDEO;
     private final Activity activity;
@@ -20,8 +20,25 @@ final class PlayerScreenCast extends MediaRouter.SimpleCallback {
     private final Status status;
     private final MediaRouter router;
     private Consumer<Dialog> addSubtitles;
-    private Dialog picker;
     private boolean started;
+    private Dialog picker;
+    private DirectCast.Source source;
+    private DirectCast direct;
+
+    void source(DirectCast.Source source) { this.source = source; }
+
+    boolean remote() { return direct != null && direct.active(); }
+
+    private void releaseDirect() {
+        DirectCast previous = direct;
+        direct = null;
+        if (previous != null) previous.close();
+    }
+
+    void destroy() {
+        releaseDirect();
+        stop();
+    }
 
     PlayerScreenCast(Activity activity, Status status) {
         this.activity = activity;
@@ -36,15 +53,21 @@ final class PlayerScreenCast extends MediaRouter.SimpleCallback {
 
     void stop() {
         started = false;
+        if (router != null) router.removeCallback(this);
+        if (remote()) return;
+        releaseDirect();
         if (picker != null) picker.dismiss();
         picker = null;
         addSubtitles = null;
-        if (router != null) router.removeCallback(this);
     }
 
     void show(Dialog dialog, Consumer<Dialog> addSubtitles) {
         this.addSubtitles = addSubtitles;
         picker = dialog;
+        if (source != null) {
+            direct = new DirectCast(activity, source, this::refresh);
+            direct.discover();
+        }
         observe();
         dialog.show();
     }
@@ -52,6 +75,7 @@ final class PlayerScreenCast extends MediaRouter.SimpleCallback {
     void dismissed(Dialog dialog) {
         if (picker != dialog) return;
         picker = null;
+        releaseDirect();
         addSubtitles = null;
         observe();
     }
@@ -82,17 +106,22 @@ final class PlayerScreenCast extends MediaRouter.SimpleCallback {
     }
 
     void playbackChanged() {
-        if (picker != null) refresh();
+        if (picker != null && !remote()) refresh();
     }
 
     private void refresh() {
         RouteInfo active = selected();
         boolean connecting = active != null && active.isConnecting();
-        status.changed(active == null ? null : active.getName().toString(), connecting);
+        if (remote()) status.changed(direct.name(), direct.connecting());
+        else status.changed(active == null ? null : active.getName().toString(), connecting);
         if (picker == null) return;
 
         LinearLayout content = GlassUi.content(picker);
         content.removeAllViews();
+        if (remote()) {
+            direct.render(content);
+            return;
+        }
         if (active != null) {
             message(content, (connecting ? "Connecting to " : "Casting to ") + active.getName());
             action(content, "close", connecting ? "Cancel connection" : "Stop casting", () -> {
@@ -100,23 +129,22 @@ final class PlayerScreenCast extends MediaRouter.SimpleCallback {
                 else refresh();
             });
         } else {
-            message(content, "Choose a display to mirror your screen. Your TV may also show notifications.");
+            if (direct != null) direct.render(content);
+            if (addSubtitles != null) addSubtitles.accept(picker);
+            GlassUi.gap(content, 12);
+            message(content, "Screen mirroring · May lag and show phone notifications.");
         }
 
-        int count = 0;
         if (router != null) {
             for (int i = 0; i < router.getRouteCount(); i++) {
                 RouteInfo route = router.getRouteAt(i);
                 if (!videoRoute(route) || route == active || !route.isEnabled()) continue;
-                action(content, "cast", route.getName().toString(), () -> select(route));
-                count++;
+                action(content, "cast", "Mirror to " + route.getName(), () -> select(route));
             }
         }
-        if (active == null && count == 0) {
-            message(content, "No displays found yet. Turn on screen mirroring on your TV or check Cast settings.");
-        }
-        action(content, "sliders", "Open Cast settings", this::settings);
-        if (addSubtitles != null) addSubtitles.accept(picker);
+
+        action(content, "sliders", "Screen mirroring settings", this::settings);
+        if (active != null && addSubtitles != null) addSubtitles.accept(picker);
     }
 
     private void message(LinearLayout content, String text) {

@@ -165,6 +165,26 @@ public final class InternalPlayerActivity extends Activity implements SiteTheme.
                     subtitles.setPadding(edge, 0, edge, clearance);
                 });
         screenCast = new PlayerScreenCast(this, controls::castStatus);
+        screenCast.source(new DirectCast.Source() {
+            @Override public void read(java.util.function.Consumer<CastItem> result) {
+                if (player == null || !player.isOpen()) { result.accept(null); return; }
+                boolean selected = player.tracks(C.TRACK_TYPE_TEXT).stream().anyMatch(track -> track.selected);
+                result.accept(new CastItem(title, CastItem.type(title, mime == null ? "" : mime),
+                        player.position(), file, null, null, selected));
+            }
+            @Override public void pause() {
+                if (player.isOpen()) player.pause();
+                playing = false;
+            }
+            @Override public void returnToPhone(long ms) {
+                position = ms;
+                playing = false;
+                if (player.isOpen()) {
+                    player.pause();
+                    player.seekTo(ms);
+                }
+            }
+        });
         controls.previewSource(file);
         root.addView(controls, new FrameLayout.LayoutParams(-1, -1));
         if (state != null && state.getBoolean("controls-locked")) controls.setLocked(true);
@@ -189,7 +209,7 @@ public final class InternalPlayerActivity extends Activity implements SiteTheme.
         if (screenCast != null) screenCast.start();
         if (player == null || player.isOpen()) return;
         controls.attach(player);
-        player.open(file, position, playing, speed);
+        player.open(file, position, playing && !screenCast.remote(), speed);
     }
 
     private void playbackChanged() {
@@ -321,13 +341,13 @@ public final class InternalPlayerActivity extends Activity implements SiteTheme.
     }
 
     private void showCast() {
-        screenCast.show(sheet("Cast screen"), this::addCastSubtitles);
+        screenCast.show(sheet("Cast video"), this::addCastSubtitles);
     }
 
     private void addCastSubtitles(Dialog dialog) {
         setting(dialog, "subtitles", "Subtitles", trackSummary(C.TRACK_TYPE_TEXT),
                 () -> showTracks("Subtitles", C.TRACK_TYPE_TEXT, true));
-        menuMessage(dialog, "Subtitles shown on your phone also appear on the mirrored screen.");
+        menuMessage(dialog, "Your TV must support the file format. For embedded subtitles, use screen mirroring.");
     }
 
     private String trackSummary(int type) {
@@ -474,11 +494,12 @@ public final class InternalPlayerActivity extends Activity implements SiteTheme.
             player.close();
         }
         if (playbackError != null) playbackError.dismiss();
-        if (playerMenu != null) playerMenu.dismiss();
+        if (playerMenu != null && (screenCast == null || !screenCast.remote())) playerMenu.dismiss();
         super.onStop();
     }
 
     @Override protected void onDestroy() {
+        if (screenCast != null) screenCast.destroy();
         handler.removeCallbacksAndMessages(null);
         super.onDestroy();
     }

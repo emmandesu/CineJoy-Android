@@ -50,7 +50,12 @@ AndroidX WebKit 1.14.0 and its transitive AndroidX components use Apache License
 Source and notices: https://android.googlesource.com/platform/frameworks/support/
 These provide the origin-bound WebView bridge and document-start script injection.
 
-AndroidX Core 1.7.0 provides compatibility helpers for the Android interface and file access.
+Google Play services for Cast (Cast Framework 22.3.1) provides the Google Cast sender.
+The [Android SDK terms](https://developer.android.com/studio/terms.html) apply.
+Bundled third-party notices are in `app/src/main/assets/licenses/GoogleCast.txt`.
+AndroidX MediaRouter 1.8.0-beta01 handles receiver discovery under Apache License 2.0.
+
+AndroidX Core 1.10.1 provides compatibility helpers for the Android interface and file access.
 Source and license: https://android.googlesource.com/platform/frameworks/support/
 Apache License 2.0 is included under `app/src/main/assets/licenses/`.
 

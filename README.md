@@ -37,7 +37,9 @@ Install the APK for your device over your existing CineJoy 1.x app to keep your 
 
 ## In testing
 
-CineJoy’s streaming player now has **Cast** in the upper-right corner for movies and episodes. Tap it to mirror your screen on a compatible display. Choose **Cast → Subtitles** when available to open CineJoy’s subtitle menu. Keep the player open while watching. Notifications and other apps can appear on the TV until you stop mirroring.
+Both players now offer **Google Cast** in the upper-right Cast menu. On the same Wi-Fi network, stop any existing screen mirroring, choose subtitles for a stream if available, then tap **Cast** and select your TV under **Google Cast**. The TV plays the media. Your phone controls playback and serves the selected download or text track while connected. Close the Cast panel to stop and return to the same position on your phone.
+
+Direct playback requires Google Play services and a Google Cast receiver. The TV needs to support the file format or be able to open the stream without browser credentials. Some sources only work inside the web player. For those, embedded subtitles, or a Miracast-only display, **Mirror to** and **Screen mirroring settings** remain available. Mirroring can lag and show notifications.
 
 ## Build from source
 

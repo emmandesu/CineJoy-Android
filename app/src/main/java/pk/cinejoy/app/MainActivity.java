@@ -121,10 +121,11 @@ public class MainActivity extends Activity implements SiteTheme.Source {
             public void tools(){toolsMenu();}
             public void streamingPlayer(boolean mounted) {
                 if (!mounted) {
-                    if (streamCast != null) streamCast.stop();
+                    if (streamCast != null) streamCast.destroy();
                     streamCast = null;
                 } else if (streamCast == null && !destroyed) {
                     streamCast = new PlayerScreenCast(MainActivity.this, siteBridge::castStatus);
+                    streamCast.source(siteBridge);
                     if (resumed) streamCast.start();
                 }
             }
@@ -664,7 +665,7 @@ public class MainActivity extends Activity implements SiteTheme.Source {
         if (!resumed || destroyed || streamCast == null || toolsPage != null
                 || (appSheet != null && appSheet.isShowing())) return;
         PlayerScreenCast casting = streamCast;
-        Dialog sheet = GlassUi.sheet(this, "Cast screen", "On-screen subtitles are mirrored too.");
+        Dialog sheet = GlassUi.sheet(this, "Cast video", "Choose subtitles before connecting.");
         appSheet = sheet;
         sheet.setOnDismissListener(ignored -> {
             casting.dismissed(sheet);

@@ -9,7 +9,7 @@ import java.util.function.Consumer;
 import org.json.JSONObject;
 
 /** Installed before navigation; never exposes a Java object to untrusted frames. */
-final class SiteBridge {
+final class SiteBridge implements DirectCast.Source {
     interface Listener {
         void download(String url,String name,DownloadMetadata movie);
         void downloadIntent(boolean active,DownloadMetadata movie);
@@ -70,6 +70,18 @@ final class SiteBridge {
         if (!NavigationPolicy.trusted(web.getUrl())) return;
         int state = device == null ? 0 : connecting ? 1 : 2;
         web.evaluateJavascript("window.__cinejoyCastStatus && window.__cinejoyCastStatus(" + state + ")", null);
+    }
+    @Override public void read(Consumer<CastItem> result) {
+        String page = web.getUrl();
+        if (page == null || !NavigationPolicy.trusted(page)) { result.accept(null); return; }
+        web.evaluateJavascript("window.__cinejoyCastItem && window.__cinejoyCastItem()",
+                json -> result.accept(page.equals(web.getUrl()) ? CastItem.stream(json) : null));
+    }
+    @Override public void pause() { streamCommand(-1); }
+    @Override public void returnToPhone(long ms) { streamCommand(Math.max(0, ms)); }
+    private void streamCommand(long position) {
+        if (web.getUrl() != null && NavigationPolicy.trusted(web.getUrl()))
+            web.evaluateJavascript("window.__cinejoyCastPosition && window.__cinejoyCastPosition(" + position + ")", null);
     }
     void openStreamSubtitles(Runnable unavailable) {
         if (!NavigationPolicy.trusted(web.getUrl())) return;

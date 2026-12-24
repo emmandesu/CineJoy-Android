@@ -16,7 +16,7 @@ with zipfile.ZipFile(path) as apk:
     # Catch a stale incremental DEX even when the new manifest/version was packaged.
     for cls in ('AuthPolicy','AuthSession','BrowserLinks','AuthWindow','ReleaseAnnouncement','SubtitleBridge','SubtitlePolicy','LogCoalescer','AppNetwork','AppDnsResolver','LocalDnsProxy','NetworkUi','SiteBridge','PublicResources','PublicResourcePolicy','PopupPolicy','RustCore','StartupGate','StartupSplash','HolidayLights','HolidayBackdrop','AppToolsPage','WinkingLogoView'):
         assert ('Lpk/cinejoy/app/'+cls+';').encode() in dex,'Missing compiled class: '+cls
-    for marker in (b'stream-cast', b'stream-player', b'__cinejoyCastStatus', b'__cinejoyStreamSubtitles'):
+    for marker in (b'stream-cast', b'stream-player', b'__cinejoyCastStatus', b'__cinejoyCastItem', b'__cinejoyCastPosition', b'__cinejoyStreamSubtitles'):
         assert marker in dex and marker in apk.read('assets/android-site.js'), 'Missing streaming Cast bridge'
     assert b'changelog.json' in dex and b'seen-install' in dex
     assert apk.read('assets/changelog.json') == (root/'app/src/main/assets/changelog.json').read_bytes()
@@ -33,7 +33,7 @@ with zipfile.ZipFile(path) as apk:
         assert ('Lpk/cinejoy/app/'+cls+';').encode() in dex, 'Missing compiled updater class: '+cls
     for cls in ('DownloadLibrary', 'DownloadMetadata', 'DownloadService', 'ManagedDownloads', 'DownloadRanges', 'DownloadRateLimit', 'DownloadMedia', 'DownloadTransfer', 'InternalPlayerActivity'):
         assert ('Lpk/cinejoy/app/'+cls+';').encode() in dex, 'Missing download playback class: '+cls
-    for cls in ('Media3InternalPlayer', 'InternalVideoView', 'InternalPlayerControls', 'PlayerScreenCast'):
+    for cls in ('Media3InternalPlayer', 'InternalVideoView', 'InternalPlayerControls', 'PlayerScreenCast', 'CineJoyCastOptions', 'DirectCast', 'CastFileServer', 'CastItem'):
         assert f'Lpk/cinejoy/app/{cls};'.encode() in dex
     assert all(label in dex for label in (b'Crop to fill', b'Stretch to fill', b'Screen brightness', b'Unlock controls'))
     assert b'Landroidx/media3/exoplayer/ExoPlayer;' in dex and b'Landroidx/media3/ui/SubtitleView;' in dex

@@ -1,9 +1,10 @@
 [
   {
     "preview": true,
-    "date": "2026-12-19",
+    "date": "2026-12-24",
     "changes": [
-      ["New", "Cast from CineJoy’s streaming player", "Tap Cast in the upper-right corner to mirror movies and episodes on a compatible display. Keep the player open. Subtitles shown on your phone appear on the TV, and notifications may appear too."]
+      ["New", "Play videos directly on Google Cast TVs", "Choose your TV under Google Cast in either player. The TV plays compatible streams and downloads while your phone controls playback. Select streaming subtitles before connecting."],
+      ["Improve", "Screen mirroring is a separate option", "Use mirroring for unsupported sources, embedded subtitles or displays without Google Cast. Mirroring can show phone notifications."]
     ]
   },
   {

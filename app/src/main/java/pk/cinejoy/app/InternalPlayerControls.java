@@ -113,7 +113,7 @@ final class InternalPlayerControls extends FrameLayout {
         name.setMaxLines(1);
         name.setEllipsize(TextUtils.TruncateAt.END);
         header.addView(name, new LinearLayout.LayoutParams(0, -2, 1));
-        cast = tool("cast", "Cast screen", castScreen);
+        cast = tool("cast", "Cast video", castScreen);
         roundButton(cast, false, 5);
         header.addView(cast);
         overlay.addView(header, new LayoutParams(-1, -2, Gravity.TOP));
@@ -446,7 +446,7 @@ final class InternalPlayerControls extends FrameLayout {
     }
 
     void castStatus(String device, boolean connecting) {
-        String description = device == null ? "Cast screen"
+        String description = device == null ? "Cast video"
                 : (connecting ? "Connecting to " : "Casting to ") + device;
         if (description.contentEquals(cast.getContentDescription())) return;
         boolean active = device != null;

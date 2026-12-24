@@ -60,8 +60,56 @@
     button.click();
     return true;
   };
+  // Called by Android only after the user picks a Google Cast receiver.
+  // Never infer media from unrelated network requests or send browser cookies.
+  let sentVideo, sentSource;
+  function castTime(seconds){
+    const ms=Math.round(seconds*1000), pad=n=>String(n).padStart(2,'0');
+    return pad(Math.floor(ms/3600000))+':'+pad(Math.floor(ms/60000)%60)+':'+
+      pad(Math.floor(ms/1000)%60)+'.'+String(ms%1000).padStart(3,'0');
+  }
+  function castCaptions(track){
+    // The streaming player renders its selected text track in a separate overlay.
+    const cues=track?.cues;
+    if(!cues?.length||cues.length>8000)return '';
+    let out='WEBVTT\n\n';
+    for(const cue of cues){
+      if(!Number.isFinite(cue.startTime)||!Number.isFinite(cue.endTime)||cue.startTime<0||
+         cue.endTime<=cue.startTime||typeof cue.text!=='string')continue;
+      const text=cue.text.trim().replace(/\r/g,'').replace(/\n+/g,'\n').replace(/-->/g,'→');
+      if(!text)continue;
+      out+=castTime(cue.startTime)+' --> '+castTime(cue.endTime)+'\n'+text+'\n\n';
+      if(out.length>500000)return '';
+    }
+    return out.length>8?out:'';
+  }
+  window.__cinejoyCastItem=()=>{
+    const video=castRoot?.isConnected&&castRoot.querySelector('video');
+    if(!video||video.mediaKeys||video.srcObject)return null;
+    const src=video.currentSrc||video.src;
+    const manifest=video.hls?.url||video.dataset.src;
+    const url=/^blob:/.test(src)?manifest:src;
+    if(!url||!/^https:\/\//i.test(url)||url.length>8192)return null;
+    const tracks=Array.from(video.textTracks||[]).filter(t=>['subtitles','captions'].includes(t.kind));
+    const hidden=tracks.filter(t=>t.mode==='hidden'&&t.cues?.length);
+    const selected=tracks.find(t=>t.mode==='showing')||(hidden.length===1?hidden[0]:null);
+    const type=Array.from(video.querySelectorAll('source')).find(s=>s.src===url)?.type||'';
+    sentVideo=video;
+    sentSource=src;
+    return {url,type,title:(castRoot.querySelector('button[title="View details"]')?.textContent||
+      document.title||'CineJoy').trim().slice(0,160),position:Math.round(video.currentTime*1000),
+      selected:!!selected,vtt:castCaptions(selected)};
+  };
+  window.__cinejoyCastPosition=ms=>{
+    if(!sentVideo?.isConnected||(sentVideo.currentSrc||sentVideo.src)!==sentSource)return;
+    sentVideo.pause();
+    if(ms>=0){
+      if(Number.isFinite(sentVideo.duration))sentVideo.currentTime=Math.min(sentVideo.duration,ms/1000);
+      sentVideo=null;
+    }
+  };
   function paintCast(button){
-    const label=['Cast screen','Connecting to display','Casting screen'][castState];
+    const label=['Cast video','Connecting to display','Casting video'][castState];
     if(!castButtons.has(button)||button.title===label)return;
     button.title=label;
     button.setAttribute('aria-label',label);
@@ -75,7 +123,7 @@
   function streamPresence(mounted){
     if(mounted===streamMounted)return;
     streamMounted=mounted;
-    if(!mounted){castRoot=null;castState=0;}
+    if(!mounted){castRoot=null;sentVideo=null;sentSource=null;castState=0;}
     send({type:'stream-player',mounted});
   }
   function streamControls(){
